@@ -2,35 +2,26 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
-import { useEditorState } from "@tiptap/react";
 import { promptForLink } from "@/lib/editor/linkShortcut";
-import { applyConvertCase, type CaseMode } from "@/lib/editor/applyConvertCase";
 import { applyCleanWhitespace } from "@/lib/editor/applyCleanWhitespace";
 import { fitToolbarItems } from "@/lib/editor/footnoteToolbar";
+import {
+  TOOLBAR_ITEM_LABELS,
+  TOOLBAR_ITEM_TITLES,
+  type ToolbarItemId,
+} from "@/lib/editor/toolbarLayout";
+import { labelWithShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
 import { EditorOverflowMenu, type OverflowItem } from "@/components/EditorOverflowMenu";
 import { SpecialCharsMenu } from "@/components/SpecialCharsMenu";
-import { TEX_INSERT_OPTIONS, TexInsertMenu } from "@/components/TexInsertMenu";
-import { FormattingOverflowMenu } from "@/components/FormattingOverflowMenu";
+import { TexInsertMenu } from "@/components/TexInsertMenu";
 import {
-  BulletListIcon,
-  OrderedListIcon,
-  MoreFormattingIcon,
-} from "@/components/icons";
-import { BoldIcon } from "@/components/tiptap-icons/bold-icon";
-import { ItalicIcon } from "@/components/tiptap-icons/italic-icon";
-import { StrikeIcon } from "@/components/tiptap-icons/strike-icon";
-import { LinkIcon } from "@/components/tiptap-icons/link-icon";
-import { BlockquoteIcon } from "@/components/tiptap-icons/blockquote-icon";
-import { Undo2Icon } from "@/components/tiptap-icons/undo2-icon";
-import { Redo2Icon } from "@/components/tiptap-icons/redo2-icon";
-
-const CASE_MODES: { mode: CaseMode; label: string }[] = [
-  { mode: "sentence", label: "Sentence case" },
-  { mode: "upper", label: "UPPER CASE" },
-  { mode: "lower", label: "lower case" },
-  { mode: "title", label: "Title Case" },
-  { mode: "capitalized", label: "Capitalized" },
-];
+  FormattingOverflowMenu,
+  formattingOverflowItems,
+  useFormattingState,
+} from "@/components/FormattingOverflowMenu";
+import { ToolbarGlyph } from "@/components/ToolbarGlyph";
+import { MoreFormattingIcon } from "@/components/icons";
+import { useEditorState } from "@tiptap/react";
 
 type ToolKind = "item" | "sep" | "slot";
 
@@ -38,27 +29,34 @@ type ToolDef = {
   id: string;
   kind: ToolKind;
   title: string;
-  overflowLabel: string;
   active?: boolean;
   disabled?: boolean;
   onClick?: () => void;
   render?: () => ReactNode;
 };
 
+/**
+ * Footnotes hold text asides only (see `footnoteSchema`): no headings,
+ * images, tables, poetry, or nested footnotes, so those tools never appear
+ * here. Everything else uses the essay toolbar's names, glyphs and keys.
+ */
+const FOOTNOTE_MORE_FORMATTING: ToolbarItemId[] = [
+  "code",
+  "superscript",
+  "subscript",
+  "codeBlock",
+  "case",
+];
+
 export function FootnoteToolbar({ editor }: { editor: Editor }) {
   const rowRef = useRef<HTMLSpanElement | null>(null);
   const widthsRef = useRef<number[] | null>(null);
   const [visibleCount, setVisibleCount] = useState<number | null>(null);
+  const mac = useIsMac();
+  const format = useFormattingState(editor);
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
-      bold: current.isActive("bold"),
-      italic: current.isActive("italic"),
-      strike: current.isActive("strike"),
-      link: current.isActive("link"),
-      blockquote: current.isActive("blockquote"),
-      bulletList: current.isActive("bulletList"),
-      orderedList: current.isActive("orderedList"),
       hasSelection: !current.state.selection.empty,
       canUndo: current.can().undo(),
       canRedo: current.can().redo(),
@@ -72,118 +70,78 @@ export function FootnoteToolbar({ editor }: { editor: Editor }) {
     onSelect: () => applyCleanWhitespace(editor),
   };
 
+  function item(
+    id: ToolbarItemId,
+    onClick: () => void,
+    extra: { active?: boolean; disabled?: boolean } = {}
+  ): ToolDef {
+    return {
+      id,
+      kind: "item",
+      title: labelWithShortcut(TOOLBAR_ITEM_TITLES[id], id, mac),
+      onClick,
+      render: () => <ToolbarGlyph id={id} />,
+      ...extra,
+    };
+  }
+
   const tools: ToolDef[] = [
-    {
-      id: "undo",
-      kind: "item",
-      title: "Undo (Ctrl+Z)",
-      overflowLabel: "Undo",
+    item("undo", () => editor.chain().focus().undo().run(), {
       disabled: !state.canUndo,
-      onClick: () => editor.chain().focus().undo().run(),
-      render: () => <Undo2Icon className="blogide-tool-icon" />,
-    },
-    {
-      id: "redo",
-      kind: "item",
-      title: "Redo (Ctrl+Shift+Z)",
-      overflowLabel: "Redo",
+    }),
+    item("redo", () => editor.chain().focus().redo().run(), {
       disabled: !state.canRedo,
-      onClick: () => editor.chain().focus().redo().run(),
-      render: () => <Redo2Icon className="blogide-tool-icon" />,
-    },
-    { id: "sep-lists", kind: "sep", title: "", overflowLabel: "" },
-    {
-      id: "bullet",
-      kind: "item",
-      title: "Bullet list",
-      overflowLabel: "Bullet list",
-      active: state.bulletList,
-      onClick: () => editor.chain().focus().toggleBulletList().run(),
-      render: () => <BulletListIcon className="blogide-tool-icon" />,
-    },
-    {
-      id: "ordered",
-      kind: "item",
-      title: "Ordered list",
-      overflowLabel: "Ordered list",
-      active: state.orderedList,
-      onClick: () => editor.chain().focus().toggleOrderedList().run(),
-      render: () => <OrderedListIcon className="blogide-tool-icon" />,
-    },
-    { id: "sep-marks", kind: "sep", title: "", overflowLabel: "" },
-    {
-      id: "bold",
-      kind: "item",
-      title: "Bold (Ctrl+B)",
-      overflowLabel: "Bold",
-      active: state.bold,
-      onClick: () => editor.chain().focus().toggleBold().run(),
-      render: () => <BoldIcon className="blogide-tool-icon" />,
-    },
-    {
-      id: "italic",
-      kind: "item",
-      title: "Italic (Ctrl+I)",
-      overflowLabel: "Italic",
-      active: state.italic,
-      onClick: () => editor.chain().focus().toggleItalic().run(),
-      render: () => <ItalicIcon className="blogide-tool-icon" />,
-    },
-    {
-      id: "strike",
-      kind: "item",
-      title: "Strikethrough",
-      overflowLabel: "Strikethrough",
-      active: state.strike,
-      onClick: () => editor.chain().focus().toggleStrike().run(),
-      render: () => <StrikeIcon className="blogide-tool-icon" />,
-    },
-    {
-      id: "quote",
-      kind: "item",
-      title: "Blockquote",
-      overflowLabel: "Blockquote",
-      active: state.blockquote,
-      onClick: () => editor.chain().focus().toggleBlockquote().run(),
-      render: () => <BlockquoteIcon className="blogide-tool-icon" />,
-    },
-    {
-      id: "link",
-      kind: "item",
-      title: "Add or edit link (Ctrl+K)",
-      overflowLabel: "Link",
-      active: state.link,
-      onClick: () => {
+    }),
+    { id: "sep-lists", kind: "sep", title: "" },
+    item("bullet", () => editor.chain().focus().toggleBulletList().run(), {
+      active: format.bullet,
+    }),
+    item("ordered", () => editor.chain().focus().toggleOrderedList().run(), {
+      active: format.ordered,
+    }),
+    { id: "sep-marks", kind: "sep", title: "" },
+    item("bold", () => editor.chain().focus().toggleBold().run(), {
+      active: format.bold,
+    }),
+    item("italic", () => editor.chain().focus().toggleItalic().run(), {
+      active: format.italic,
+    }),
+    item("strike", () => editor.chain().focus().toggleStrike().run(), {
+      active: format.strike,
+    }),
+    item("blockquote", () => editor.chain().focus().toggleBlockquote().run(), {
+      active: format.blockquote,
+    }),
+    item(
+      "link",
+      () => {
         void promptForLink(editor);
       },
-      render: () => <LinkIcon className="blogide-tool-icon" />,
-    },
+      { active: format.link }
+    ),
     {
       id: "format",
       kind: "slot",
       title: "More formatting",
-      overflowLabel: "More formatting",
       render: () => (
         <FormattingOverflowMenu
           editor={editor}
-          items={["code", "superscript", "subscript", "codeBlock", "case"]}
+          items={FOOTNOTE_MORE_FORMATTING}
           extraItems={[cleanWhitespaceItem]}
         />
       ),
     },
-    { id: "sep-extra", kind: "sep", title: "", overflowLabel: "" },
+    { id: "sep-extra", kind: "sep", title: "" },
     {
       id: "chars",
       kind: "slot",
-      title: "Special characters",
-      overflowLabel: "Special characters",
+      title: TOOLBAR_ITEM_LABELS.chars,
       render: () => <SpecialCharsMenu editor={editor} />,
     },
     {
       id: "tex",
       kind: "slot",
-      title: "Insert math",
-      overflowLabel: "Math",
+      title: TOOLBAR_ITEM_TITLES.tex,
       render: () => <TexInsertMenu editor={editor} />,
     },
   ];
@@ -228,52 +186,18 @@ export function FootnoteToolbar({ editor }: { editor: Editor }) {
     (tool): OverflowItem[] => {
       if (tool.id === "format") {
         return [
-          {
-            id: "code",
-            label: "Inline code",
-            onSelect: () => editor.chain().focus().toggleCode().run(),
-          },
-          {
-            id: "superscript",
-            label: "Superscript",
-            onSelect: () => editor.chain().focus().toggleSuperscript().run(),
-          },
-          {
-            id: "subscript",
-            label: "Subscript",
-            onSelect: () => editor.chain().focus().toggleSubscript().run(),
-          },
-          {
-            id: "codeBlock",
-            label: "Code block",
-            onSelect: () => editor.chain().focus().toggleCodeBlock().run(),
-          },
-          {
-            kind: "submenu",
-            id: "case",
-            label: "Convert case",
-            items: CASE_MODES.map((option) => ({
-              id: option.mode,
-              label: option.label,
-              onSelect: () => applyConvertCase(editor, option.mode),
-            })),
-          },
+          ...FOOTNOTE_MORE_FORMATTING.flatMap((id) =>
+            formattingOverflowItems(id, editor, { state: format, mac })
+          ),
           { kind: "separator", id: "sep-ws" },
           cleanWhitespaceItem,
         ];
-      }
-      if (tool.id === "tex") {
-        return TEX_INSERT_OPTIONS.map((option) => ({
-          id: `tex-${option.id}`,
-          label: option.label,
-          onSelect: () => option.run(editor),
-        }));
       }
       if (tool.id === "chars") {
         return [
           {
             id: "chars",
-            label: "Special characters",
+            label: TOOLBAR_ITEM_LABELS.chars,
             onSelect: () => {
               const button = rowRef.current?.querySelector<HTMLButtonElement>(
                 "[data-fn-tool='chars'] button"
@@ -283,19 +207,20 @@ export function FootnoteToolbar({ editor }: { editor: Editor }) {
           },
         ];
       }
-      return [
-        {
-          id: tool.id,
-          label: tool.overflowLabel,
-          disabled: tool.disabled,
-          onSelect: () => tool.onClick?.(),
-        },
-      ];
+      return formattingOverflowItems(tool.id as ToolbarItemId, editor, {
+        state: format,
+        mac,
+      });
     }
   );
 
   return (
-    <span ref={rowRef} className="footnote-card-toolbar" role="toolbar">
+    <span
+      ref={rowRef}
+      className="footnote-card-toolbar"
+      role="toolbar"
+      aria-label="Footnote formatting"
+    >
       {tools.map((tool, index) => {
         const hidden = visibleCount != null && index >= visibleCount;
         if (tool.kind === "sep") {

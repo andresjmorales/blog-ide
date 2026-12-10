@@ -13,22 +13,16 @@ import { useEditorState } from "@tiptap/react";
 import { promptForLink } from "@/lib/editor/linkShortcut";
 import {
   overflowSlot,
+  TOOLBAR_ITEM_TITLES,
   type ToolbarItemId,
   type ToolbarLayout,
 } from "@/lib/editor/toolbarLayout";
+import { ToolbarGlyph } from "@/components/ToolbarGlyph";
 import {
-  BulletListIcon,
-  OrderedListIcon,
-  SearchIcon,
-} from "@/components/icons";
-import { BoldIcon } from "@/components/tiptap-icons/bold-icon";
-import { ItalicIcon } from "@/components/tiptap-icons/italic-icon";
-import { StrikeIcon } from "@/components/tiptap-icons/strike-icon";
-import { Code2Icon } from "@/components/tiptap-icons/code2-icon";
-import { LinkIcon } from "@/components/tiptap-icons/link-icon";
-import { BlockquoteIcon } from "@/components/tiptap-icons/blockquote-icon";
-import { Undo2Icon } from "@/components/tiptap-icons/undo2-icon";
-import { Redo2Icon } from "@/components/tiptap-icons/redo2-icon";
+  formatShortcut,
+  labelWithShortcut,
+  useIsMac,
+} from "@/lib/editor/formatShortcuts";
 import { SpecialCharsMenu } from "@/components/SpecialCharsMenu";
 import { CopyeditToolbarButton } from "@/components/CopyeditDialog";
 import { FormattingOverflowMenu } from "@/components/FormattingOverflowMenu";
@@ -36,7 +30,6 @@ import { HeadingStyleMenu } from "@/components/HeadingStyleMenu";
 import { ImageInsertMenu } from "@/components/ImageInsertMenu";
 import { ConvertCaseMenu } from "@/components/ConvertCaseMenu";
 import { TexInsertMenu } from "@/components/TexInsertMenu";
-import { PoetryIcon } from "@/components/icons";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 
 type Props = {
@@ -315,6 +308,41 @@ function groupToolbarSlots(layout: ToolbarLayout): Array<{
   return groups;
 }
 
+/** Toggle-style tools: one command, an "on" state, a shared label/glyph. */
+function toggleSpec(
+  id: ToolbarItemId,
+  editor: Editor,
+  state: ToolState
+): { active: boolean; run: () => void } | null {
+  const chain = () => editor.chain().focus();
+  switch (id) {
+    case "bullet":
+      return { active: state.bulletList, run: () => chain().toggleBulletList().run() };
+    case "ordered":
+      return { active: state.orderedList, run: () => chain().toggleOrderedList().run() };
+    case "bold":
+      return { active: state.bold, run: () => chain().toggleBold().run() };
+    case "italic":
+      return { active: state.italic, run: () => chain().toggleItalic().run() };
+    case "strike":
+      return { active: state.strike, run: () => chain().toggleStrike().run() };
+    case "code":
+      return { active: state.code, run: () => chain().toggleCode().run() };
+    case "blockquote":
+      return { active: state.blockquote, run: () => chain().toggleBlockquote().run() };
+    case "superscript":
+      return { active: state.superscript, run: () => chain().toggleSuperscript().run() };
+    case "subscript":
+      return { active: state.subscript, run: () => chain().toggleSubscript().run() };
+    case "codeBlock":
+      return { active: state.codeBlock, run: () => chain().toggleCodeBlock().run() };
+    case "poetry":
+      return { active: state.poetry, run: () => chain().togglePoetry().run() };
+    default:
+      return null;
+  }
+}
+
 function ToolbarItem({
   id,
   editor,
@@ -326,25 +354,44 @@ function ToolbarItem({
   state: ToolState;
   handlers: ToolHandlers;
 }) {
+  const mac = useIsMac();
+  const title = labelWithShortcut(TOOLBAR_ITEM_TITLES[id], id, mac);
+  const toggle = toggleSpec(id, editor, state);
+  if (toggle) {
+    return (
+      <ToolButton
+        title={
+          id === "poetry"
+            ? `${title}. Keeps indents and uses a close line break. Enter for a new line, ${formatShortcut("Mod-Enter", mac)} to leave the block.`
+            : title
+        }
+        active={toggle.active}
+        pressable
+        onClick={toggle.run}
+      >
+        <ToolbarGlyph id={id} />
+      </ToolButton>
+    );
+  }
   switch (id) {
     case "undo":
       return (
         <ToolButton
-          title="Undo (Ctrl+Z)"
+          title={title}
           disabled={!state.canUndo}
           onClick={() => editor.chain().focus().undo().run()}
         >
-          <Undo2Icon className="blogide-tool-icon" />
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "redo":
       return (
         <ToolButton
-          title="Redo (Ctrl+Shift+Z)"
+          title={title}
           disabled={!state.canRedo}
           onClick={() => editor.chain().focus().redo().run()}
         >
-          <Redo2Icon className="blogide-tool-icon" />
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "heading":
@@ -353,126 +400,17 @@ function ToolbarItem({
           <HeadingStyleMenu editor={editor} />
         </span>
       );
-    case "bullet":
-      return (
-        <ToolButton
-          title="Bullet list"
-          active={state.bulletList}
-          onClick={() => editor.chain().focus().toggleBulletList().run()}
-        >
-          <BulletListIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "ordered":
-      return (
-        <ToolButton
-          title="Ordered list"
-          active={state.orderedList}
-          onClick={() => editor.chain().focus().toggleOrderedList().run()}
-        >
-          <OrderedListIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "bold":
-      return (
-        <ToolButton
-          title="Bold (Ctrl+B)"
-          active={state.bold}
-          onClick={() => editor.chain().focus().toggleBold().run()}
-        >
-          <BoldIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "italic":
-      return (
-        <ToolButton
-          title="Italic (Ctrl+I)"
-          active={state.italic}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-        >
-          <ItalicIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "strike":
-      return (
-        <ToolButton
-          title="Strikethrough"
-          active={state.strike}
-          onClick={() => editor.chain().focus().toggleStrike().run()}
-        >
-          <StrikeIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "code":
-      return (
-        <ToolButton
-          title="Inline code (Ctrl+E)"
-          active={state.code}
-          onClick={() => editor.chain().focus().toggleCode().run()}
-        >
-          <Code2Icon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "blockquote":
-      return (
-        <ToolButton
-          title="Blockquote"
-          active={state.blockquote}
-          onClick={() => editor.chain().focus().toggleBlockquote().run()}
-        >
-          <BlockquoteIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
     case "link":
       return (
         <ToolButton
-          title="Add or edit link (Ctrl+K)"
+          title={title}
           active={state.link}
+          pressable
           onClick={() => {
             void promptForLink(editor);
           }}
         >
-          <LinkIcon className="blogide-tool-icon" />
-        </ToolButton>
-      );
-    case "superscript":
-      return (
-        <ToolButton
-          title="Superscript (Ctrl+.)"
-          active={state.superscript}
-          onClick={() => editor.chain().focus().toggleSuperscript().run()}
-        >
-          x²
-        </ToolButton>
-      );
-    case "subscript":
-      return (
-        <ToolButton
-          title="Subscript (Ctrl+,)"
-          active={state.subscript}
-          onClick={() => editor.chain().focus().toggleSubscript().run()}
-        >
-          x₂
-        </ToolButton>
-      );
-    case "codeBlock":
-      return (
-        <ToolButton
-          title="Code block"
-          active={state.codeBlock}
-          onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-        >
-          {"{ }"}
-        </ToolButton>
-      );
-    case "poetry":
-      return (
-        <ToolButton
-          title="Poetry. Keeps indents and uses a close line break. Enter for a new line, Ctrl+Enter to leave the block."
-          active={state.poetry}
-          onClick={() => editor.chain().focus().togglePoetry().run()}
-        >
-          <PoetryIcon className="blogide-tool-icon" />
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "case":
@@ -496,16 +434,16 @@ function ToolbarItem({
     case "hr":
       return (
         <ToolButton
-          title="Divider (horizontal rule)"
+          title={title}
           onClick={() => editor.chain().focus().setHorizontalRule().run()}
         >
-          Div
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "table":
       return (
         <ToolButton
-          title="Insert table"
+          title={title}
           onClick={() =>
             editor
               .chain()
@@ -514,7 +452,7 @@ function ToolbarItem({
               .run()
           }
         >
-          Table
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "tex":
@@ -526,25 +464,25 @@ function ToolbarItem({
     case "footnote":
       return (
         <ToolButton
-          title="Insert footnote (Ctrl+Shift+F)"
+          title={title}
           onClick={() => editor.chain().focus().insertFootnote().run()}
         >
-          Footnote
+          <ToolbarGlyph id={id} />
         </ToolButton>
       );
     case "cite":
       return (
         <span data-toolbar-slot="cite">
-          <ToolButton title="Cite: open Library, search, insert, or copy" onClick={handlers.onOpenCitation}>
-            Cite
+          <ToolButton title={title} onClick={handlers.onOpenCitation}>
+            <ToolbarGlyph id={id} />
           </ToolButton>
         </span>
       );
     case "find":
       return (
         <span data-toolbar-slot="find">
-          <ToolButton title="Find (Ctrl+F)" onClick={handlers.onOpenFind}>
-            <SearchIcon className="blogide-tool-icon" />
+          <ToolButton title={title} onClick={handlers.onOpenFind}>
+            <ToolbarGlyph id={id} />
           </ToolButton>
         </span>
       );
@@ -566,12 +504,15 @@ function ToolbarItem({
 function ToolButton({
   title,
   active = false,
+  pressable = false,
   disabled = false,
   onClick,
   children,
 }: {
   title: string;
   active?: boolean;
+  /** Toggle (on/off) tool: exposes aria-pressed. */
+  pressable?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -581,7 +522,10 @@ function ToolButton({
       type="button"
       title={title}
       aria-label={title}
+      aria-pressed={pressable ? active : undefined}
       disabled={disabled}
+      // Keep the editor's focus and selection (and the phone keyboard up).
+      onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       className={`inline-flex h-8 min-w-8 items-center justify-center rounded px-2 text-[0.8125rem] leading-none disabled:opacity-40 ${
         active

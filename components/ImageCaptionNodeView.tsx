@@ -17,7 +17,9 @@ import { promptForLink } from "@/lib/editor/linkShortcut";
 import { resignOwnedAssetUrl } from "@/lib/assets/signedUrls";
 import { resolveSiteRelativeUrl } from "@/lib/siteRelative";
 import { useActiveSiteUrl } from "@/lib/useActiveSiteUrl";
-import { ItalicIcon, LinkIcon } from "@/components/icons";
+import { ToolbarGlyph } from "@/components/ToolbarGlyph";
+import { TOOLBAR_ITEM_TITLES } from "@/lib/editor/toolbarLayout";
+import { labelWithShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
 
 /**
  * Image URLs (without the token) re-signed in the last minute. A fresh URL
@@ -319,31 +321,29 @@ function CaptionToolbar({
   editor: Editor;
   state: { bold: boolean; italic: boolean; link: boolean };
 }) {
+  const mac = useIsMac();
+  const tools: { id: "bold" | "italic" | "link"; run: () => void }[] = [
+    { id: "bold", run: () => editor.chain().focus().toggleBold().run() },
+    { id: "italic", run: () => editor.chain().focus().toggleItalic().run() },
+    {
+      id: "link",
+      run: () => {
+        void promptForLink(editor);
+      },
+    },
+  ];
   return (
     <div className="blogide-figcaption-toolbar" role="toolbar" aria-label="Caption formatting">
-      <CaptionToolButton
-        title="Bold (Ctrl+B)"
-        active={state.bold}
-        onClick={() => editor.chain().focus().toggleBold().run()}
-      >
-        <span className="font-bold">B</span>
-      </CaptionToolButton>
-      <CaptionToolButton
-        title="Italic (Ctrl+I)"
-        active={state.italic}
-        onClick={() => editor.chain().focus().toggleItalic().run()}
-      >
-        <ItalicIcon />
-      </CaptionToolButton>
-      <CaptionToolButton
-        title="Add or edit link (Ctrl+K)"
-        active={state.link}
-        onClick={() => {
-          void promptForLink(editor);
-        }}
-      >
-        <LinkIcon />
-      </CaptionToolButton>
+      {tools.map((tool) => (
+        <CaptionToolButton
+          key={tool.id}
+          title={labelWithShortcut(TOOLBAR_ITEM_TITLES[tool.id], tool.id, mac)}
+          active={state[tool.id]}
+          onClick={tool.run}
+        >
+          <ToolbarGlyph id={tool.id} />
+        </CaptionToolButton>
+      ))}
     </div>
   );
 }
@@ -363,6 +363,7 @@ function CaptionToolButton({
     <button
       type="button"
       title={title}
+      aria-label={title}
       aria-pressed={active}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}

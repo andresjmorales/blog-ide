@@ -6,13 +6,18 @@ import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { claimFloatZ } from "@/lib/pins/pinStore";
 
-const OPTIONS: { level: 0 | 1 | 2 | 3 | 4; label: string }[] = [
+export const HEADING_STYLE_OPTIONS: {
+  level: 0 | 1 | 2 | 3 | 4;
+  label: string;
+}[] = [
   { level: 0, label: "Paragraph" },
   { level: 1, label: "Heading 1" },
   { level: 2, label: "Heading 2" },
   { level: 3, label: "Heading 3" },
   { level: 4, label: "Heading 4" },
 ];
+
+const OPTIONS = HEADING_STYLE_OPTIONS;
 
 export function HeadingStyleMenu({ editor }: { editor: Editor }) {
   const heading = useEditorState({

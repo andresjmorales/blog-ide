@@ -2601,6 +2601,10 @@ body {
   min-width: 1.55rem;
   padding: 0 0.35rem;
 }
+.editor-prose .blogide-figcaption-toolbar .blogide-tool-icon {
+  height: 0.95rem;
+  width: 0.95rem;
+}
 .editor-prose .blogide-figcaption-toolbar button:hover,
 .editor-prose .blogide-figcaption-toolbar button.is-active {
   background: var(--panel);
@@ -3276,6 +3280,18 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   padding: 0.3rem 0.45rem;
   touch-action: none;
   user-select: none;
+}
+.toolbar-layout-glyph {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 0.7rem;
+  justify-content: center;
+  min-width: 0.9rem;
+}
+.toolbar-layout-glyph .blogide-tool-icon {
+  height: 0.85rem;
+  width: 0.85rem;
 }
 .toolbar-layout-chip.is-dragging {
   cursor: grabbing;

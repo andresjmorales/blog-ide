@@ -75,6 +75,7 @@ export function ConvertCaseMenu({ editor }: { editor: Editor }) {
         ref={buttonRef}
         type="button"
         title="Convert case"
+        aria-label="Convert case"
         aria-expanded={open}
         aria-haspopup="menu"
         onMouseDown={(event) => event.preventDefault()}

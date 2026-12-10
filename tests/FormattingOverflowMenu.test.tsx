@@ -42,13 +42,49 @@ describe("FormattingOverflowMenu", () => {
     act(() => {
       button!.click();
     });
-    const labels = [...document.querySelectorAll('[role="menuitem"]')].map(
-      (item) => item.textContent?.replace("‹", "").trim()
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]'
+      ),
+    ];
+    // The label is the row's main text; shortcut hints sit beside it.
+    const labels = rows.map((item) =>
+      (item.querySelector(".flex-1")?.textContent ?? item.textContent)
+        ?.replace("‹", "")
+        .trim()
     );
     expect(labels).toContain("Inline code");
     expect(labels).toContain("Superscript");
     expect(labels).toContain("Subscript");
     expect(labels).toContain("Code block");
     expect(labels).toContain("Convert case");
+  });
+
+  it("marks on/off tools and shows their shortcuts", () => {
+    editor = new Editor({
+      extensions: createExtensions(),
+      content: parseBody("H2O.\n"),
+    });
+    editor.commands.setTextSelection({ from: 2, to: 3 });
+    editor.commands.toggleSuperscript();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(<FormattingOverflowMenu editor={editor!} />);
+    });
+    act(() => {
+      host!
+        .querySelector<HTMLButtonElement>('button[title="More formatting"]')!
+        .click();
+    });
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
+    ];
+    const sup = rows.find((row) => row.textContent?.includes("Superscript"));
+    const sub = rows.find((row) => row.textContent?.includes("Subscript"));
+    expect(sup?.getAttribute("aria-checked")).toBe("true");
+    expect(sub?.getAttribute("aria-checked")).toBe("false");
+    expect(sup?.textContent).toContain("Ctrl+.");
   });
 });

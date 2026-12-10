@@ -852,6 +852,34 @@ export function GithubMark({
 }
 
 /** Indented lines: the second line sits in from the left, like a poem. */
+/** Horizontal rule: a centred line between two faint text lines. */
+export function HorizontalRuleIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      className={className}
+      width={TOOL_ICON}
+      height={TOOL_ICON}
+      viewBox="0 0 16 16"
+      fill="none"
+    >
+      <path
+        d="M4 3.25h8M4 12.75h8"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        opacity="0.45"
+      />
+      <path
+        d="M1.75 8h12.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function PoetryIcon({ className = "" }: { className?: string }) {
   return (
     <svg
