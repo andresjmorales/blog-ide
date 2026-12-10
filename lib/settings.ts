@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { normalizeHarperDictionary } from "@/lib/editor/harper/dictionary";
 import { normalizeHarperDisabledKinds } from "@/lib/editor/harper/kinds";
@@ -247,9 +248,7 @@ export async function loadRemotePrefs(): Promise<EditorPrefs | null> {
   if (!isSupabaseConfigured()) return null;
   try {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getClientUser(supabase);
     if (!user) return null;
     const { data, error } = await supabase
       .from("user_settings")
@@ -300,7 +299,7 @@ function flushRemotePrefs() {
   if (!prefs || !isSupabaseConfigured()) return;
 
   const supabase = createClient();
-  supabase.auth.getUser().then(({ data: { user } }) => {
+  getClientUser(supabase).then((user) => {
     if (!user) return;
     void supabase
       .from("user_settings")

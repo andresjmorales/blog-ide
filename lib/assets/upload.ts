@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { ASSETS_BUCKET } from "@/lib/assets/paths";
 import { classifyStorageError, isBrowserOffline } from "@/lib/assets/errors";
 import {
@@ -43,9 +44,7 @@ export async function uploadUserAsset(
 ): Promise<string> {
   const kind = options.kind ?? "essay_image";
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in to upload assets");
 
   if (isBrowserOffline()) {

@@ -2,7 +2,10 @@ import { registerCaptureIngest } from "@/lib/capture/refresh";
 import { channelDisplayName, listInboxChannels } from "@/lib/workspace/tree";
 import type { WorkspaceNode } from "@/lib/workspace/types";
 import { PushbulletApiError, pushbulletStreamUrl } from "@/lib/pushbullet/client";
-import { ingestPushbulletPushes } from "@/lib/pushbullet/sync";
+import {
+  ingestPushbulletPushes,
+  resetPushbulletDeviceCache,
+} from "@/lib/pushbullet/sync";
 import { savePushbulletStatus } from "@/lib/pushbullet/status";
 import {
   loadPushbulletToken,
@@ -10,6 +13,10 @@ import {
 } from "@/lib/pushbullet/token";
 
 const POLL_MS = 120_000;
+/** While the live socket is up it reports new messages; poll rarely. */
+const SOCKET_POLL_MS = 10 * 60_000;
+/** Window focus fires on every alt-tab; don't re-pull more often than this. */
+const FOCUS_MIN_MS = 30_000;
 const DEVICE_DEBOUNCE_MS = 1_500;
 
 type GetNodes = () => WorkspaceNode[];
@@ -42,6 +49,8 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
   let deviceTimer: number | null = null;
   let ingesting: Promise<void> | null = null;
   let retryMs = 1_000;
+  let lastIngestAt = 0;
+  let socketOpen = false;
   let lastChannelKey = "";
   /** After a stream open fails (typical uBlock block), stop retrying. */
   let streamUnavailable = false;
@@ -61,6 +70,7 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
   function ingest(): Promise<void> {
     if (stopped) return Promise.resolve();
     if (ingesting) return ingesting;
+    lastIngestAt = Date.now();
     const token = loadPushbulletToken();
     if (!token) return Promise.resolve();
     const list = channels();
@@ -78,6 +88,7 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
   }
 
   function stopSocket() {
+    socketOpen = false;
     if (!socket) return;
     socket.onopen = null;
     socket.onmessage = null;
@@ -111,6 +122,7 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
     }
     socket.onopen = () => {
       opened = true;
+      socketOpen = true;
       retryMs = 1_000;
     };
     socket.onmessage = (event) => {
@@ -130,6 +142,7 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
     };
     socket.onclose = () => {
       socket = null;
+      socketOpen = false;
       if (opened) {
         scheduleReconnect();
         return;
@@ -147,13 +160,14 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
     }
     retryMs = 1_000;
     streamUnavailable = false;
+    resetPushbulletDeviceCache();
     if (!loadPushbulletToken()) return;
     void ingest().then(() => connectSocket());
   }
 
   function onVisibility() {
     if (document.visibilityState !== "visible") return;
-    void ingest();
+    if (Date.now() - lastIngestAt >= FOCUS_MIN_MS) void ingest();
     if (!socket && !streamUnavailable && loadPushbulletToken()) {
       connectSocket();
     }
@@ -175,6 +189,9 @@ export function startPushbulletCapture(getNodes: GetNodes): CaptureSession {
   }
 
   pollTimer = window.setInterval(() => {
+    // A hidden tab catches up when it is shown again (onVisibility).
+    if (document.visibilityState === "hidden") return;
+    if (socketOpen && Date.now() - lastIngestAt < SOCKET_POLL_MS) return;
     void ingest();
   }, POLL_MS);
   window.addEventListener(PUSHBULLET_TOKEN_EVENT, onTokenChange);

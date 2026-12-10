@@ -22,6 +22,7 @@ import { showToast } from "@/lib/ui/toast";
 import { plaintextFromConflictPayload, plaintextFromRemote } from "@/lib/vault/document";
 import { refreshOwnedAssetUrls } from "@/lib/assets/signedUrls";
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 
 export type SyncStatus = {
   /** Document the status bar is describing (editor focus). */
@@ -246,9 +247,7 @@ export async function openDocument(nodeId: string): Promise<OpenedDocument> {
     let markdown = remoteMarkdown;
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getClientUser(supabase);
       if (user) {
         markdown = await refreshOwnedAssetUrls(markdown, user.id);
       }

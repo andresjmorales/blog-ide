@@ -5,6 +5,7 @@
 
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import {
   cloudRowToMeta,
   deleteCloudLibraryItem,
@@ -178,9 +179,7 @@ async function signedIn(): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   try {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getClientUser(supabase);
     return Boolean(user);
   } catch {
     return false;

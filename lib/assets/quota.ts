@@ -1,5 +1,6 @@
 import { FREE_QUOTA_BYTES } from "@/lib/billing/plans";
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import {
   assetPathFromUrl,
   collectOwnedAssetPaths,
@@ -15,9 +16,7 @@ export type QuotaUsage = {
 
 export async function fetchQuotaUsage(): Promise<QuotaUsage | null> {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) return null;
 
   const { data, error } = await supabase
@@ -52,9 +51,7 @@ export async function cleanUnusedEssayImages(): Promise<{
   freedBytes: number;
 }> {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in required");
 
   const { data: assets, error } = await supabase

@@ -284,6 +284,28 @@ function treeSignature(
   );
 }
 
+/** Documents that are new in `next` or whose row changed since `prev`. */
+function changedDocumentIds(
+  prev: WorkspaceNode[],
+  next: WorkspaceNode[],
+  ignoreId: string | null
+): Set<string> {
+  const before = new Map(prev.map((node) => [node.id, node]));
+  const changed = new Set<string>();
+  for (const node of next) {
+    if (node.kind !== "document" || node.id === ignoreId) continue;
+    const old = before.get(node.id);
+    if (
+      !old ||
+      old.updated_at !== node.updated_at ||
+      old.parent_id !== node.parent_id
+    ) {
+      changed.add(node.id);
+    }
+  }
+  return changed;
+}
+
 const noopSubscribe = () => () => {};
 
 /** False during SSR and the hydration render, true afterwards. */
@@ -721,7 +743,7 @@ function AppShellContent({
   const refreshGithubStatuses = useCallback(async () => {
     if (previewMode) return;
     try {
-      const settings = await loadGithubSettings();
+      const settings = await loadGithubSettings({ cached: true });
       const statuses = await loadGithubMapStatuses({
         nodes: nodesRef.current,
         settings,
@@ -1025,12 +1047,35 @@ function AppShellContent({
     [deletedFootnotes]
   );
 
-  const refreshDocTitles = useCallback((list: WorkspaceNode[]) => {
-    const requestId = ++titlesRequestRef.current;
-    void loadDocumentTitles(list).then((titles) => {
-      if (titlesRequestRef.current === requestId) setDocTitles(titles);
-    });
-  }, [setDocTitles]);
+  const refreshDocTitles = useCallback(
+    (
+      list: WorkspaceNode[],
+      options?: { onlyIds?: ReadonlySet<string>; localOnly?: boolean }
+    ) => {
+      const onlyIds = options?.onlyIds;
+      if (onlyIds) {
+        // Partial refresh: merge, and never cancel a full load in flight.
+        if (onlyIds.size === 0) return;
+        void loadDocumentTitles(list, { onlyIds }).then((titles) => {
+          setDocTitles((prev) => {
+            const next = new Map(prev);
+            for (const id of onlyIds) {
+              const title = titles.get(id);
+              if (title) next.set(id, title);
+              else next.delete(id);
+            }
+            return next;
+          });
+        });
+        return;
+      }
+      const requestId = ++titlesRequestRef.current;
+      void loadDocumentTitles(list, options).then((titles) => {
+        if (titlesRequestRef.current === requestId) setDocTitles(titles);
+      });
+    },
+    [setDocTitles]
+  );
 
   const handleExplorerTitleChange = useCallback(
     (nodeId: string, title: string) => {
@@ -1073,7 +1118,12 @@ function AppShellContent({
         const ignoreId = activeNodeIdRef.current;
         const signature = treeSignature(list, ignoreId);
         if (signature !== treeSignature(nodesRef.current, ignoreId)) {
-          refreshDocTitles(list);
+          // Only re-read titles of essays that are new, were saved
+          // elsewhere, or moved (in/out of Trash); a Notes capture or a
+          // folder rename doesn't need every essay body again.
+          refreshDocTitles(list, {
+            onlyIds: changedDocumentIds(nodesRef.current, list, ignoreId),
+          });
         }
         setNodes((prev) =>
           treeSignature(prev, ignoreId) === signature ? prev : list
@@ -1197,6 +1247,33 @@ function AppShellContent({
   }
 
   /** Revalidate auth after idle tabs (Firefox throttles token refresh). */
+  // The open essay asks for a tree refresh after every autosave push (each
+  // pause in typing). Its own updated_at is ignored by the tree signature,
+  // so coalesce those to one tree read per 10s; explicit actions (create,
+  // rename, move…) still call refreshTree directly.
+  const treeRefreshThrottleRef = useRef<{
+    last: number;
+    timer: number | null;
+  }>({ last: 0, timer: null });
+  const requestTreeRefresh = useCallback(() => {
+    const throttle = treeRefreshThrottleRef.current;
+    if (throttle.timer != null) return;
+    const run = () => {
+      throttle.timer = null;
+      throttle.last = Date.now();
+      void refreshTree();
+    };
+    const wait = throttle.last + 10_000 - Date.now();
+    if (wait <= 0) run();
+    else throttle.timer = window.setTimeout(run, wait);
+  }, [refreshTree]);
+  useEffect(() => {
+    const throttle = treeRefreshThrottleRef.current;
+    return () => {
+      if (throttle.timer != null) window.clearTimeout(throttle.timer);
+    };
+  }, []);
+
   const recoverWorkspace = useCallback(async () => {
     if (previewMode) return;
     if (bootInFlightRef.current) return;
@@ -1272,7 +1349,8 @@ function AppShellContent({
     const cached = loadCachedWorkspaceTree(userEmail);
     if (!cached?.nodes.length) return;
     setNodes(cached.nodes);
-    refreshDocTitles(cached.nodes);
+    // Local copies only: boot fetches the real titles right after this.
+    refreshDocTitles(cached.nodes, { localOnly: true });
     openRememberedDocument(cached.nodes, cached.scratchpadId);
   }, [openRememberedDocument, refreshDocTitles, setNodes, userEmail]);
 
@@ -1461,25 +1539,39 @@ function AppShellContent({
     if (previewMode) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
-    function scheduleRecover() {
-      if (document.visibilityState !== "visible") return;
+    // Coming back from a hidden tab (or the bfcache) always re-reads the
+    // tree. A plain window focus (alt-tab while the tab stayed visible)
+    // re-reads at most every 30s: each one is a full tree request.
+    let wasHidden = false;
+    let lastRecoverAt = Date.now();
+    function scheduleRecover(force = false) {
+      if (document.visibilityState !== "visible") {
+        wasHidden = true;
+        return;
+      }
+      if (!force && !wasHidden && Date.now() - lastRecoverAt < 30_000) return;
+      wasHidden = false;
+      lastRecoverAt = Date.now();
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         void recoverWorkspace();
       }, 120);
     }
-
-    function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) scheduleRecover();
+    function onWake() {
+      scheduleRecover();
     }
 
-    document.addEventListener("visibilitychange", scheduleRecover);
-    window.addEventListener("focus", scheduleRecover);
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) scheduleRecover(true);
+    }
+
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", onWake);
     window.addEventListener("pageshow", onPageShow);
     return () => {
       if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", scheduleRecover);
-      window.removeEventListener("focus", scheduleRecover);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", onWake);
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [previewMode, recoverWorkspace]);
@@ -2889,7 +2981,7 @@ function AppShellContent({
                 registerDeletedActions={registerDeletedActions}
                 onDocumentLoaded={handleDocumentLoaded}
                 onExplorerTitleChange={handleExplorerTitleChange}
-                onRequestTreeRefresh={refreshTree}
+                onRequestTreeRefresh={requestTreeRefresh}
                 onRenameDocument={handleRenameDocument}
                 registerGetMarkdownForAi={(get) => {
                   getMarkdownForAiRef.current = get;

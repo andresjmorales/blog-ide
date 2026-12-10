@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { ASSETS_BUCKET, assetPathFromUrl } from "@/lib/assets/paths";
 
 /** One day: Library PDFs, shared-page images, and other short-lived links. */
@@ -112,9 +113,7 @@ export async function refreshOwnedAssetUrlsForCurrentUser(
 ): Promise<string> {
   try {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getClientUser(supabase);
     if (!user) return markdown;
     return await refreshOwnedAssetUrls(markdown, user.id);
   } catch {
@@ -129,9 +128,7 @@ export async function refreshOwnedAssetUrlsForCurrentUser(
 export async function resignOwnedAssetUrl(url: string): Promise<string | null> {
   try {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getClientUser(supabase);
     if (!user) return null;
     const path = assetPathFromUrl(url, user.id);
     if (!path) return null;
