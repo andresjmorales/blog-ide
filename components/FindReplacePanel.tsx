@@ -1,5 +1,6 @@
 "use client";
 
+import { ToolbarGlyph } from "@/components/ToolbarGlyph";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import {
@@ -106,15 +107,11 @@ function seedQueryFromSticky(
   }
 }
 
-const FORMAT_BUTTONS: {
-  mark: FindFormatMark;
-  label: string;
-  name: string;
-  className: string;
-}[] = [
-  { mark: "bold", label: "B", name: "Bold", className: "is-bold" },
-  { mark: "italic", label: "I", name: "Italic", className: "is-italic" },
-  { mark: "strike", label: "S", name: "Strikethrough", className: "is-strike" },
+/** Same faces as the toolbar's Bold / Italic / Strikethrough buttons. */
+const FORMAT_BUTTONS: { mark: FindFormatMark; name: string }[] = [
+  { mark: "bold", name: "Bold" },
+  { mark: "italic", name: "Italic" },
+  { mark: "strike", name: "Strikethrough" },
 ];
 
 /** Typing pause before Find opens a footnote card for the active match. */
@@ -752,7 +749,7 @@ export function FindReplacePanel({
           aria-label="Format matches"
         >
           <span>Format:</span>
-          {FORMAT_BUTTONS.map(({ mark, label, name, className }) => {
+          {FORMAT_BUTTONS.map(({ mark, name }) => {
             const active = matchesHaveMark(editor, formatTargetMatches, mark);
             const target =
               formatTarget === "current" ? "the current match" : "all matches";
@@ -760,7 +757,6 @@ export function FindReplacePanel({
               <button
                 key={mark}
                 type="button"
-                className={className}
                 title={`${active ? "Remove" : "Apply"} ${name.toLowerCase()} on ${target}`}
                 aria-label={`${name} ${target}`}
                 aria-pressed={active}
@@ -768,7 +764,7 @@ export function FindReplacePanel({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => doFormat(mark)}
               >
-                {label}
+                <ToolbarGlyph id={mark} />
               </button>
             );
           })}

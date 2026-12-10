@@ -48,6 +48,31 @@ export function EssayTitleBlock({
     autosize(titleRef.current);
   }, [titleValue]);
 
+  // Re-fit when the column changes width (panels opening, window resize,
+  // phone rotation) or the web font arrives: a wrapped title was clipped.
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    let lastWidth = el.clientWidth;
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (el.clientWidth === lastWidth) return;
+            lastWidth = el.clientWidth;
+            autosize(el);
+          });
+    observer?.observe(el);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) autosize(el);
+    });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, []);
+
   function commitTitle(focusNext: "subtitle" | null) {
     const next = titleDraft.trim() || "Untitled";
     setTitleFocused(false);

@@ -1350,6 +1350,20 @@ body {
   }
 }
 
+/* Invisible copies of menu tools parked in Aa+, stacked on the Aa+ button
+   so their popups anchor to it (see FormattingToolbar). */
+.blogide-overflow-slots {
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+}
+.blogide-overflow-slots > span {
+  inset: 0;
+  position: absolute;
+}
+
 .blogide-tool-icon {
   display: block;
   height: 1.125rem;
@@ -1568,28 +1582,22 @@ body {
 }
 
 .blogide-find-format button {
+  align-items: center;
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 0.3rem;
   color: var(--foreground);
   cursor: pointer;
-  font-family: Georgia, serif;
-  font-size: 0.75rem;
+  display: inline-flex;
+  justify-content: center;
   line-height: 1;
   min-width: 1.5rem;
-  padding: 0.2rem 0.35rem;
+  padding: 0.15rem 0.3rem;
 }
 
-.blogide-find-format button.is-bold {
-  font-weight: 700;
-}
-
-.blogide-find-format button.is-italic {
-  font-style: italic;
-}
-
-.blogide-find-format button.is-strike {
-  text-decoration: line-through;
+.blogide-find-format .blogide-tool-icon {
+  height: 0.85rem;
+  width: 0.85rem;
 }
 
 .blogide-find-format button[aria-pressed="true"] {
@@ -3035,7 +3043,8 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(28rem, calc(100vw - 2rem));
+  /* Wide enough for every tab on one row on a desktop. */
+  width: min(34rem, calc(100vw - 2rem));
 }
 .settings-panel-header {
   align-items: center;
@@ -3055,8 +3064,8 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 /* Title + tabs stay put; body scrolls (Windows-style properties dialog). */
 .settings-panel.is-anchored {
   gap: 0;
-  height: min(34rem, calc(100dvh - 2rem));
-  max-height: min(34rem, calc(100dvh - 2rem));
+  height: min(42rem, calc(100dvh - 2rem));
+  max-height: min(42rem, calc(100dvh - 2rem));
   overflow: hidden;
   padding: 0;
 }

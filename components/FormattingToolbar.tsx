@@ -104,6 +104,25 @@ export function FormattingToolbar({
 
   const groups = groupToolbarSlots(layout);
 
+  // Menu tools parked in Aa+ (Ω, image…) still need their own button to
+  // open their popup. Stack invisible copies exactly over the Aa+ button so
+  // the popup opens there, not at the far edge of the toolbar.
+  const hiddenSlots =
+    hiddenSlotIds.length > 0 ? (
+      <span className="blogide-overflow-slots" aria-hidden inert>
+        {hiddenSlotIds.map((id) => (
+          <span key={`hidden-${id}`} data-toolbar-slot={id}>
+            <ToolbarItem
+              id={id}
+              editor={editor}
+              state={state}
+              handlers={handlers}
+            />
+          </span>
+        ))}
+      </span>
+    ) : null;
+
   const measure = useCallback(() => {
     const el = itemsRef.current;
     if (!el) return;
@@ -154,12 +173,14 @@ export function FormattingToolbar({
               if (slot.type === "overflow") {
                 if (slot.items.length === 0) return null;
                 return (
-                  <FormattingOverflowMenu
-                    key="overflow"
-                    editor={editor}
-                    items={slot.items}
-                    slotHostRef={hostRef}
-                  />
+                  <span key="overflow" className="relative inline-flex">
+                    <FormattingOverflowMenu
+                      editor={editor}
+                      items={slot.items}
+                      slotHostRef={hostRef}
+                    />
+                    {hiddenSlots}
+                  </span>
                 );
               }
               return (
@@ -217,21 +238,6 @@ export function FormattingToolbar({
       ) : (
         toolGroups
       )}
-      {hiddenSlotIds.map((id) => (
-        <span
-          key={`hidden-${id}`}
-          data-toolbar-slot={id}
-          className="sr-only"
-          aria-hidden
-        >
-          <ToolbarItem
-            id={id}
-            editor={editor}
-            state={state}
-            handlers={handlers}
-          />
-        </span>
-      ))}
       {!compact && extra ? (
         <div className="blogide-toolbar-extra">{extra}</div>
       ) : null}
