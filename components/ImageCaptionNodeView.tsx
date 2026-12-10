@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EditorContent,
   NodeViewWrapper,
@@ -18,6 +18,7 @@ import { resignOwnedAssetUrl } from "@/lib/assets/signedUrls";
 import { resolveSiteRelativeUrl } from "@/lib/siteRelative";
 import { useActiveSiteUrl } from "@/lib/useActiveSiteUrl";
 import { ToolbarGlyph } from "@/components/ToolbarGlyph";
+import { guardFigureTextFields } from "@/lib/editor/figureDrag";
 import { TOOLBAR_ITEM_TITLES } from "@/lib/editor/toolbarLayout";
 import { labelWithShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
 
@@ -103,6 +104,14 @@ export function ImageCaptionNodeView({
       },
     },
   });
+
+  // Clicks in the caption / alt field must place the caret (Firefox and
+  // Safari ignore them inside the draggable node view; see figureDrag).
+  const figureGuard = useRef<(() => void) | null>(null);
+  const figureRef = useCallback((el: HTMLElement | null) => {
+    figureGuard.current?.();
+    figureGuard.current = el ? guardFigureTextFields(el) : null;
+  }, []);
 
   const captionRef = useRef(caption);
   const attrSyncTimer = useRef(0);
@@ -216,6 +225,7 @@ export function ImageCaptionNodeView({
   if (!src.trim()) {
     return (
       <NodeViewWrapper
+        ref={figureRef}
         as="figure"
         className={`blogide-figure blogide-figure-broken-card${
           selected ? " is-selected" : ""
@@ -233,6 +243,7 @@ export function ImageCaptionNodeView({
   if (broken) {
     return (
       <NodeViewWrapper
+        ref={figureRef}
         as="figure"
         className={`blogide-figure blogide-figure-broken-card${
           selected ? " is-selected" : ""
@@ -259,6 +270,7 @@ export function ImageCaptionNodeView({
 
   return (
     <NodeViewWrapper
+      ref={figureRef}
       as="figure"
       className={`blogide-figure${selected ? " is-selected" : ""}`}
       data-drag-handle
