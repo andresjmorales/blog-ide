@@ -22,6 +22,45 @@ import { newestModified, selectPushesToIngest } from "@/lib/pushbullet/ingest";
 import { savePushbulletStatus } from "@/lib/pushbullet/status";
 import type { DeviceSyncPlan } from "@/lib/pushbullet/types";
 
+/**
+ * Devices only need re-checking when the Notes channels change (or now and
+ * then, in case one was renamed or removed in the Pushbullet app). Without
+ * this every catch-up listed devices again: one more proxied request per
+ * poll, per tab focus.
+ */
+const DEVICE_CACHE_MS = 30 * 60_000;
+let deviceCache: { key: string; plan: DeviceSyncPlan; at: number } | null =
+  null;
+
+function deviceCacheKey(
+  token: string,
+  channels: Array<{ id: string; name: string }>
+): string {
+  return `${token}\u0000${channels.map((c) => `${c.id}:${c.name}`).join("|")}`;
+}
+
+/** Forget the device map (token change, tests). */
+export function resetPushbulletDeviceCache(): void {
+  deviceCache = null;
+}
+
+async function cachedDeviceSync(
+  token: string,
+  channels: Array<{ id: string; name: string }>
+): Promise<DeviceSyncPlan> {
+  const key = deviceCacheKey(token, channels);
+  if (
+    deviceCache &&
+    deviceCache.key === key &&
+    Date.now() - deviceCache.at < DEVICE_CACHE_MS
+  ) {
+    return deviceCache.plan;
+  }
+  const plan = await syncPushbulletDevices(token, channels);
+  deviceCache = { key, plan, at: Date.now() };
+  return plan;
+}
+
 export async function syncPushbulletDevices(
   token: string,
   channels: Array<{ id: string; name: string }>
@@ -67,7 +106,7 @@ export async function ingestPushbulletPushes(input: {
   channels: Array<{ id: string; name: string }>;
 }): Promise<{ ingested: number; initialized: boolean }> {
   const cursor = await loadPushbulletCursor();
-  const devices = await syncPushbulletDevices(input.token, input.channels);
+  const devices = await cachedDeviceSync(input.token, input.channels);
   const deviceToChannel = new Map(
     devices.map.map((row) => [row.deviceIden, row.channelId])
   );

@@ -132,4 +132,33 @@ describe("loadDocumentTitles", () => {
     const titles = await loadDocumentTitles([essay]);
     expect(titles.get(essay.id)).toBe("Offline Title");
   });
+
+  it("fetches only the requested essays for a partial refresh", async () => {
+    mockListBodies.mockReset();
+    const a = node({ id: "doc-d" });
+    const b = node({ id: "doc-e" });
+    mockListBodies.mockResolvedValue(
+      new Map([[b.id, "---\ntitle: Bee\n---\n"]])
+    );
+    const titles = await loadDocumentTitles([a, b], {
+      onlyIds: new Set([b.id]),
+    });
+    expect(mockListBodies).toHaveBeenCalledWith([b.id]);
+    expect([...titles.keys()]).toEqual([b.id]);
+  });
+
+  it("uses IndexedDB only for a local first paint", async () => {
+    mockListBodies.mockReset();
+    const essay = node({ id: "doc-f" });
+    await putLocalDoc({
+      nodeId: essay.id,
+      markdown: "---\ntitle: Cached\n---\n",
+      updatedAt: "2026-01-01T00:00:00Z",
+      dirty: false,
+      baseVersion: 1,
+    });
+    const titles = await loadDocumentTitles([essay], { localOnly: true });
+    expect(titles.get(essay.id)).toBe("Cached");
+    expect(mockListBodies).not.toHaveBeenCalled();
+  });
 });

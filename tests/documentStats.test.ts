@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import {
   collectDocumentStats,
@@ -129,5 +130,19 @@ describe("documentStats", () => {
     expect(formatReadingTime(0, 0)).toBe("0 min read");
     expect(formatReadingTime(1, 10)).toBe("1 min read");
     expect(readingMinutesFromWords(500)).toBe(2);
+  });
+});
+
+describe("collectDocumentStats on a real document", () => {
+  it("does not count blank lines or empty table cells as paragraphs", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { createExtensions } = await import("@/lib/editor/extensions");
+    const editor = new Editor({ extensions: createExtensions() });
+    editor.commands.setContent("<p>One.</p><p></p><p>Two.</p>");
+    editor.commands.focus("end");
+    editor.commands.insertTable({ rows: 2, cols: 2, withHeaderRow: true });
+    const stats = collectDocumentStats(editor.state.doc);
+    expect(stats.paragraphs).toBe(2);
+    editor.destroy();
   });
 });

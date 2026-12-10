@@ -167,7 +167,11 @@ export async function loadComments(nodeId: string): Promise<void> {
           : null,
       loadedAt: Date.now(),
     });
-    if (switching || newAuthor) void loadParticipants(nodeId, seq);
+    // Participants are only needed to show who wrote a thread; most essays
+    // have none, and this is a server round trip on every essay switch.
+    if ((switching || newAuthor) && listing.threads.length > 0) {
+      void loadParticipants(nodeId, seq);
+    }
   } catch {
     if (seq !== loadSeq) return;
     // Keep what we had (offline, flaky network); only surface the error.

@@ -15,6 +15,7 @@ import {
   replaceSiteRelativeImages,
 } from "@/lib/siteRelative";
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { decryptTreeNames, nodesWithDisplayNames } from "@/lib/vault/names";
 import { getVaultNode } from "@/lib/vault/membership";
 import { getVaultKeys } from "@/lib/vault/session";
@@ -96,9 +97,7 @@ export async function loadWorkspaceExportSnapshot(): Promise<WorkspaceExportSnap
   const paths = exportPathsFor(displayNodes, { excludeIds });
   const remote = await listAllDocumentBodies();
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   return {
     nodes: displayNodes,
     excludeIds,

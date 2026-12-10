@@ -345,6 +345,7 @@ export function SpecialCharsMenu({ editor }: { editor: Editor }) {
         ref={buttonRef}
         type="button"
         title="Special characters, dashes, accents"
+        aria-label="Special characters"
         aria-expanded={open}
         aria-haspopup="dialog"
         onMouseDown={(event) => event.preventDefault()}

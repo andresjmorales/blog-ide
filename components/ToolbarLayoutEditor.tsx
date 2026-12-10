@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 import { SettingsLabel } from "@/components/SettingsInfo";
 import { FormattingAaIcon, GrabHandle } from "@/components/icons";
+import { ToolbarGlyph, WORD_GLYPH_IDS } from "@/components/ToolbarGlyph";
 import {
   addToolbarDivider,
   DEFAULT_TOOLBAR_LAYOUT,
@@ -404,6 +405,11 @@ function ItemChip({
       onPointerDown={onPointerDown}
     >
       <GrabHandle className="toolbar-layout-grip" />
+      {WORD_GLYPH_IDS.has(id) ? null : (
+        <span className="toolbar-layout-glyph" aria-hidden>
+          <ToolbarGlyph id={id} />
+        </span>
+      )}
       <span>{TOOLBAR_ITEM_LABELS[id]}</span>
     </div>
   );

@@ -121,6 +121,13 @@ markdown.
   the ntfy app). Catch-up uses `GET /{topics}/json?poll=1&since=`. On
   ntfy.sh a topic name is the password unless reserved (Pro) or you
   self-host with ACL. ntfy itself is a Go/Docker server, not a Vercel app.
+- Capture cadence (both integrations): catch up on start, when a hidden
+  tab is shown again, and on window focus at most every 30s. The 2-minute
+  poll skips hidden tabs, and drops to every 10 minutes while the live
+  socket is connected. The shared `capture_state` cursor row is read once
+  per round (short cache) and only written when a cursor moved; the
+  Pushbullet device list is re-checked only when Notes channels change
+  (or every 30 minutes).
 
 ## Persistence model
 

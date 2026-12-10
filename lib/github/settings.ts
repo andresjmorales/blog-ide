@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   DEFAULT_GITHUB_SETTINGS,
@@ -24,12 +25,30 @@ function asMaps(value: unknown): GithubSyncMap[] {
   return maps;
 }
 
-export async function loadGithubSettings(): Promise<GithubRemoteSettings> {
+/**
+ * Last settings this tab read or wrote. Only the mapping badges (re-checked
+ * on every tree change) read through it; read-modify-write callers always
+ * fetch fresh so another device's maps are never overwritten.
+ */
+const CACHE_MS = 60_000;
+let cached: { settings: GithubRemoteSettings; at: number } | null = null;
+
+export async function loadGithubSettings(options?: {
+  /** Accept a copy up to a minute old (advisory reads only). */
+  cached?: boolean;
+}): Promise<GithubRemoteSettings> {
+  if (options?.cached && cached && Date.now() - cached.at < CACHE_MS) {
+    return cached.settings;
+  }
+  const settings = await fetchGithubSettings();
+  cached = { settings, at: Date.now() };
+  return settings;
+}
+
+async function fetchGithubSettings(): Promise<GithubRemoteSettings> {
   if (!isSupabaseConfigured()) return { ...DEFAULT_GITHUB_SETTINGS };
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) return { ...DEFAULT_GITHUB_SETTINGS };
 
   const { data, error } = await supabase
@@ -54,9 +73,7 @@ export async function saveGithubSettings(
     throw new Error("Sign in to save GitHub settings.");
   }
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in to save GitHub settings.");
 
   const { error } = await supabase.from("user_settings").upsert(
@@ -71,4 +88,5 @@ export async function saveGithubSettings(
     { onConflict: "user_id" }
   );
   if (error) throw error;
+  cached = null;
 }

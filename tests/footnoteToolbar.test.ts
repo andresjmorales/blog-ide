@@ -34,9 +34,9 @@ describe("fitToolbarItems", () => {
     );
     const start = source.indexOf("const tools: ToolDef[]");
     const end = source.indexOf("useLayoutEffect(", start);
-    const ids = [...source.slice(start, end).matchAll(/id: "([^"]+)"/g)].map(
-      (match) => match[1]
-    );
+    const ids = [
+      ...source.slice(start, end).matchAll(/(?:id: |item\(\s*)"([^"]+)"/g),
+    ].map((match) => match[1]);
     expect(ids).toEqual([
       "undo",
       "redo",
@@ -47,7 +47,7 @@ describe("fitToolbarItems", () => {
       "bold",
       "italic",
       "strike",
-      "quote",
+      "blockquote",
       "link",
       "format",
       "sep-extra",

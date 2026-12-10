@@ -1504,9 +1504,19 @@ export function DocumentWorkspace({
     if (!persistEnabled || !nodeId) return;
     const docId = nodeId;
     let timer: number | null = null;
+    // Each check downloads the whole essay, so a plain window focus (the tab
+    // never left the screen) checks at most every 30s.
+    let wasHidden = false;
+    let lastCheckAt = Date.now();
 
     function scheduleFastForward() {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        wasHidden = true;
+        return;
+      }
+      if (!wasHidden && Date.now() - lastCheckAt < 30_000) return;
+      wasHidden = false;
+      lastCheckAt = Date.now();
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { PushbulletCursor } from "@/lib/pushbullet/types";
 import type { NtfyCursor } from "@/lib/ntfy/cursor";
@@ -52,43 +53,90 @@ export function mergeIdLists(a: string[], b: string[], max = 400): string[] {
   return [...seen].slice(-max);
 }
 
+/**
+ * Pushbullet and ntfy each read the shared cursor row on every catch-up and
+ * usually at the same moment (tab focus, the poll tick). Keep the last row
+ * for a short while and share one in-flight read, so a catch-up round costs
+ * one `user_settings` read instead of one per integration per step.
+ */
+const CACHE_MS = 15_000;
+let cached: { userId: string; state: CaptureState; at: number } | null = null;
+let inflight: { userId: string; promise: Promise<CaptureState> } | null = null;
+let writeChain: Promise<void> = Promise.resolve();
+
+/** Test hook: forget the cached row. */
+export function resetCaptureStateCache(): void {
+  cached = null;
+  inflight = null;
+  writeChain = Promise.resolve();
+}
+
+async function readCaptureState(userId: string): Promise<CaptureState> {
+  if (cached && cached.userId === userId && Date.now() - cached.at < CACHE_MS) {
+    return cached.state;
+  }
+  if (inflight && inflight.userId === userId) return inflight.promise;
+  const supabase = createClient();
+  const promise = (async () => {
+    const { data, error } = await supabase
+      .from("user_settings")
+      .select("capture_state")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw error;
+    const state = data ? parseCaptureState(data.capture_state) : {};
+    cached = { userId, state, at: Date.now() };
+    return state;
+  })();
+  inflight = { userId, promise };
+  try {
+    return await promise;
+  } finally {
+    if (inflight?.promise === promise) inflight = null;
+  }
+}
+
 export async function loadAccountCaptureState(): Promise<CaptureState> {
   if (!isSupabaseConfigured()) return {};
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) return {};
-  const { data, error } = await supabase
-    .from("user_settings")
-    .select("capture_state")
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (error || !data) return {};
-  return parseCaptureState(data.capture_state);
+  try {
+    return await readCaptureState(user.id);
+  } catch {
+    return {};
+  }
 }
 
-export async function saveAccountCaptureState(
-  patch: CaptureState
-): Promise<void> {
-  if (!isSupabaseConfigured()) return;
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-  const current = await loadAccountCaptureState();
-  const next: CaptureState = {
-    pushbullet: patch.pushbullet ?? current.pushbullet,
-    ntfy: patch.ntfy ?? current.ntfy,
-  };
-  const { error } = await supabase.from("user_settings").upsert(
-    {
-      user_id: user.id,
-      capture_state: next,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id" }
-  );
-  if (error) throw error;
+/**
+ * Merge one integration's cursor into the account row. Skips the write when
+ * nothing changed (the usual case: a catch-up that found no new messages),
+ * and serializes writes so Pushbullet and ntfy never overwrite each other.
+ */
+export function saveAccountCaptureState(patch: CaptureState): Promise<void> {
+  const run = writeChain.then(async () => {
+    if (!isSupabaseConfigured()) return;
+    const supabase = createClient();
+    const user = await getClientUser(supabase);
+    if (!user) return;
+    const current = await readCaptureState(user.id);
+    const next: CaptureState = {
+      pushbullet: patch.pushbullet ?? current.pushbullet,
+      ntfy: patch.ntfy ?? current.ntfy,
+    };
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    const { error } = await supabase.from("user_settings").upsert(
+      {
+        user_id: user.id,
+        capture_state: next,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+    if (error) throw error;
+    cached = { userId: user.id, state: next, at: Date.now() };
+  });
+  // Keep the chain alive after a failed write.
+  writeChain = run.catch(() => {});
+  return run;
 }

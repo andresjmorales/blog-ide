@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { getClientUser } from "@/lib/supabase/currentUser";
 import {
   QuotaExceededError,
   uploadUserAsset,
@@ -58,9 +59,7 @@ export async function upsertCloudLibraryLink(input: {
   citeKey?: string;
 }): Promise<CloudLibraryRow> {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in to save Library links");
 
   const canonical = canonicalizeLibraryUrl(input.url);
@@ -121,9 +120,7 @@ export async function uploadCloudLibraryPdf(
   src: string;
 }> {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in to upload Library PDFs");
 
   const id = crypto.randomUUID();
@@ -174,9 +171,7 @@ export async function upsertCloudLibraryBibtex(input: {
   url?: string;
 }): Promise<CloudLibraryRow> {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getClientUser(supabase);
   if (!user) throw new Error("Sign in to save Library BibTeX");
 
   const citeKey = input.citeKey.trim();

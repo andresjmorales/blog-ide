@@ -4,6 +4,10 @@ import { ntfyStreamUrl } from "@/lib/ntfy/client";
 import { loadNtfySecrets, NTFY_SECRETS_EVENT } from "@/lib/ntfy/settings";
 
 const POLL_MS = 120_000;
+/** While the live socket is up it reports new messages; poll rarely. */
+const SOCKET_POLL_MS = 10 * 60_000;
+/** Window focus fires on every alt-tab; don't re-pull more often than this. */
+const FOCUS_MIN_MS = 30_000;
 
 type CaptureSession = {
   stop: () => void;
@@ -16,10 +20,13 @@ export function startNtfyCapture(): CaptureSession {
   let retryTimer: number | null = null;
   let ingesting: Promise<void> | null = null;
   let retryMs = 1_000;
+  let lastIngestAt = 0;
+  let socketOpen = false;
 
   function ingest(): Promise<void> {
     if (stopped) return Promise.resolve();
     if (ingesting) return ingesting;
+    lastIngestAt = Date.now();
     ingesting = ingestNtfyMessages()
       .then(() => {
         retryMs = 1_000;
@@ -34,7 +41,9 @@ export function startNtfyCapture(): CaptureSession {
   }
 
   function stopSocket() {
+    socketOpen = false;
     if (!socket) return;
+    socket.onopen = null;
     socket.onmessage = null;
     socket.onclose = null;
     socket.close();
@@ -64,6 +73,10 @@ export function startNtfyCapture(): CaptureSession {
       scheduleReconnect();
       return;
     }
+    socket.onopen = () => {
+      socketOpen = true;
+      retryMs = 1_000;
+    };
     socket.onmessage = (event) => {
       if (typeof event.data !== "string") return;
       try {
@@ -75,6 +88,7 @@ export function startNtfyCapture(): CaptureSession {
     };
     socket.onclose = () => {
       socket = null;
+      socketOpen = false;
       scheduleReconnect();
     };
   }
@@ -92,7 +106,7 @@ export function startNtfyCapture(): CaptureSession {
 
   function onVisibility() {
     if (document.visibilityState !== "visible") return;
-    void ingest();
+    if (Date.now() - lastIngestAt >= FOCUS_MIN_MS) void ingest();
     if (!socket && loadNtfySecrets()?.topics.length) connectSocket();
   }
 
@@ -101,6 +115,9 @@ export function startNtfyCapture(): CaptureSession {
   }
 
   pollTimer = window.setInterval(() => {
+    // A hidden tab catches up when it is shown again (onVisibility).
+    if (document.visibilityState === "hidden") return;
+    if (socketOpen && Date.now() - lastIngestAt < SOCKET_POLL_MS) return;
     void ingest();
   }, POLL_MS);
   window.addEventListener(NTFY_SECRETS_EVENT, onSecretsChange);

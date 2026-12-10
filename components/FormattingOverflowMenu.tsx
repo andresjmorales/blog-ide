@@ -16,7 +16,9 @@ import {
 import { CONVERT_CASE_OPTIONS } from "@/components/ConvertCaseMenu";
 import { TEX_INSERT_OPTIONS } from "@/components/TexInsertMenu";
 import { FormattingAaIcon } from "@/components/icons";
+import { HEADING_STYLE_OPTIONS } from "@/components/HeadingStyleMenu";
 import { promptForLink } from "@/lib/editor/linkShortcut";
+import { shortcutHint, useIsMac } from "@/lib/editor/formatShortcuts";
 
 type Props = {
   editor: Editor;
@@ -45,15 +47,26 @@ const ACTIVE_MARKS = new Set<ToolbarItemId>([
   "ordered",
 ]);
 
-export function FormattingOverflowMenu({
-  editor,
-  buttonClassName,
-  items,
-  slotHostRef,
-  extraItems = [],
-}: Props) {
-  const ids = items ?? defaultOverflowItems();
-  const state = useEditorState({
+export type FormattingState = {
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+  blockquote: boolean;
+  link: boolean;
+  superscript: boolean;
+  subscript: boolean;
+  codeBlock: boolean;
+  poetry: boolean;
+  bullet: boolean;
+  ordered: boolean;
+  /** 0 = paragraph, otherwise the heading level. */
+  headingLevel: number;
+};
+
+/** Live on/off state for every toggle tool the Aa+ menu can hold. */
+export function useFormattingState(editor: Editor): FormattingState {
+  return useEditorState({
     editor,
     selector: ({ editor: current }) => ({
       bold: current.isActive("bold"),
@@ -68,18 +81,31 @@ export function FormattingOverflowMenu({
       poetry: current.isActive("poetry"),
       bullet: current.isActive("bulletList"),
       ordered: current.isActive("orderedList"),
+      headingLevel:
+        ([1, 2, 3, 4] as const).find((level) =>
+          current.isActive("heading", { level })
+        ) ?? 0,
     }),
   });
+}
 
-  const markActive = ids.some((id) => {
-    if (!ACTIVE_MARKS.has(id)) return false;
-    if (id === "bullet") return state.bullet;
-    if (id === "ordered") return state.ordered;
-    return Boolean(state[id as keyof typeof state]);
-  });
+export function FormattingOverflowMenu({
+  editor,
+  buttonClassName,
+  items,
+  slotHostRef,
+  extraItems = [],
+}: Props) {
+  const ids = items ?? defaultOverflowItems();
+  const state = useFormattingState(editor);
+  const mac = useIsMac();
+
+  const markActive = ids.some(
+    (id) => ACTIVE_MARKS.has(id) && state[id as keyof FormattingState] === true
+  );
 
   const overflowItems: OverflowItem[] = ids.flatMap((id) =>
-    overflowItemsFor(id, editor, slotHostRef)
+    formattingOverflowItems(id, editor, { state, mac, slotHostRef })
   );
   if (extraItems.length > 0) {
     overflowItems.push({ kind: "separator", id: "sep-extra" }, ...extraItems);
@@ -111,31 +137,67 @@ function clickSlot(
     ?.click();
 }
 
-function overflowItemsFor(
+/** One-command toggles, shared with the essay toolbar's names and shortcuts. */
+const TOGGLES: Partial<
+  Record<ToolbarItemId, (editor: Editor) => void>
+> = {
+  bold: (editor) => editor.chain().focus().toggleBold().run(),
+  italic: (editor) => editor.chain().focus().toggleItalic().run(),
+  strike: (editor) => editor.chain().focus().toggleStrike().run(),
+  code: (editor) => editor.chain().focus().toggleCode().run(),
+  blockquote: (editor) => editor.chain().focus().toggleBlockquote().run(),
+  superscript: (editor) => editor.chain().focus().toggleSuperscript().run(),
+  subscript: (editor) => editor.chain().focus().toggleSubscript().run(),
+  codeBlock: (editor) => editor.chain().focus().toggleCodeBlock().run(),
+  poetry: (editor) => editor.chain().focus().togglePoetry().run(),
+  bullet: (editor) => editor.chain().focus().toggleBulletList().run(),
+  ordered: (editor) => editor.chain().focus().toggleOrderedList().run(),
+};
+
+/**
+ * Menu rows for one toolbar item when it lives in an overflow menu: the same
+ * label as the toolbar layout, a check for on/off tools, and its shortcut.
+ */
+export function formattingOverflowItems(
   id: ToolbarItemId,
   editor: Editor,
-  slotHostRef?: RefObject<HTMLElement | null>
+  options: {
+    state?: FormattingState;
+    mac?: boolean;
+    slotHostRef?: RefObject<HTMLElement | null>;
+  } = {}
 ): OverflowItem[] {
+  const { state, mac = false, slotHostRef } = options;
+  const label = TOOLBAR_ITEM_LABELS[id];
+  const hint = shortcutHint(id, mac);
+  const toggle = TOGGLES[id];
+  if (toggle) {
+    return [
+      {
+        id,
+        label,
+        hint,
+        checked: state ? state[id as keyof FormattingState] === true : undefined,
+        onSelect: () => toggle(editor),
+      },
+    ];
+  }
   switch (id) {
     case "heading":
       return [
         {
           kind: "submenu",
           id: "heading",
-          label: TOOLBAR_ITEM_LABELS.heading,
-          items: [
-            {
-              id: "paragraph",
-              label: "Paragraph",
-              onSelect: () => editor.chain().focus().setParagraph().run(),
-            },
-            ...([1, 2, 3, 4] as const).map((level) => ({
-              id: `heading-${level}`,
-              label: `Heading ${level}`,
-              onSelect: () =>
-                editor.chain().focus().setHeading({ level }).run(),
-            })),
-          ],
+          label,
+          items: HEADING_STYLE_OPTIONS.map((option) => ({
+            id: option.level === 0 ? "paragraph" : `heading-${option.level}`,
+            label: option.label,
+            checked: state ? state.headingLevel === option.level : undefined,
+            onSelect: () =>
+              option.level === 0
+                ? editor.chain().focus().setParagraph().run()
+                : editor.chain().focus().setHeading({ level: option.level }).run(),
+          })),
         },
       ];
     case "case":
@@ -143,7 +205,7 @@ function overflowItemsFor(
         {
           kind: "submenu",
           id: "case",
-          label: TOOLBAR_ITEM_LABELS.case,
+          label,
           items: CONVERT_CASE_OPTIONS.map((option) => ({
             id: option.mode,
             label: option.label,
@@ -151,108 +213,13 @@ function overflowItemsFor(
           })),
         },
       ];
-    case "chars":
-    case "image":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => clickSlot(slotHostRef, id),
-        },
-      ];
-    case "superscript":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleSuperscript().run(),
-        },
-      ];
-    case "subscript":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleSubscript().run(),
-        },
-      ];
-    case "codeBlock":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleCodeBlock().run(),
-        },
-      ];
-    case "poetry":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().togglePoetry().run(),
-        },
-      ];
-    case "code":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleCode().run(),
-        },
-      ];
-    case "bold":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleBold().run(),
-        },
-      ];
-    case "italic":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleItalic().run(),
-        },
-      ];
-    case "strike":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleStrike().run(),
-        },
-      ];
-    case "blockquote":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleBlockquote().run(),
-        },
-      ];
-    case "bullet":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleBulletList().run(),
-        },
-      ];
-    case "ordered":
-      return [
-        {
-          id,
-          label: TOOLBAR_ITEM_LABELS[id],
-          onSelect: () => editor.chain().focus().toggleOrderedList().run(),
-        },
-      ];
     case "link":
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
+          hint,
+          checked: state?.link,
           onSelect: () => {
             void promptForLink(editor);
           },
@@ -262,7 +229,8 @@ function overflowItemsFor(
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
+          hint,
           disabled: !editor.can().undo(),
           onSelect: () => editor.chain().focus().undo().run(),
         },
@@ -271,7 +239,8 @@ function overflowItemsFor(
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
+          hint,
           disabled: !editor.can().redo(),
           onSelect: () => editor.chain().focus().redo().run(),
         },
@@ -280,7 +249,7 @@ function overflowItemsFor(
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
           onSelect: () => editor.chain().focus().setHorizontalRule().run(),
         },
       ];
@@ -288,7 +257,7 @@ function overflowItemsFor(
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
           onSelect: () =>
             editor
               .chain()
@@ -302,10 +271,11 @@ function overflowItemsFor(
         {
           kind: "submenu",
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
           items: TEX_INSERT_OPTIONS.map((option) => ({
             id: `tex-${option.id}`,
-            label: `${option.label} ${option.hint}`,
+            label: option.label,
+            hint: option.hint,
             onSelect: () => option.run(editor),
           })),
         },
@@ -314,17 +284,21 @@ function overflowItemsFor(
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
+          hint,
           onSelect: () => editor.chain().focus().insertFootnote().run(),
         },
       ];
+    case "chars":
+    case "image":
     case "cite":
     case "find":
     case "cleanup":
       return [
         {
           id,
-          label: TOOLBAR_ITEM_LABELS[id],
+          label,
+          hint,
           onSelect: () => clickSlot(slotHostRef, id),
         },
       ];

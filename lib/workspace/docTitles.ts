@@ -50,9 +50,18 @@ function applyTitle(
  * - fall back to a clean local copy only when remote is unavailable
  */
 export async function loadDocumentTitles(
-  nodes: WorkspaceNode[]
+  nodes: WorkspaceNode[],
+  options?: {
+    /** Only these documents (the rest of `nodes` is still used for context). */
+    onlyIds?: ReadonlySet<string>;
+    /** IndexedDB copies only: a first paint that costs no network. */
+    localOnly?: boolean;
+  }
 ): Promise<Map<string, string>> {
-  const candidates = titleCandidateNodes(nodes);
+  const onlyIds = options?.onlyIds;
+  const candidates = titleCandidateNodes(nodes).filter(
+    (node) => !onlyIds || onlyIds.has(node.id)
+  );
   const titles = new Map<string, string>();
   if (candidates.length === 0) return titles;
 
@@ -85,7 +94,9 @@ export async function loadDocumentTitles(
   if (needRemote.length > 0) {
     let remoteBodies: Map<string, string> | null = null;
     try {
-      remoteBodies = await listAllDocumentBodies();
+      remoteBodies = options?.localOnly
+        ? null
+        : await listAllDocumentBodies(onlyIds ? needRemote : undefined);
     } catch {
       remoteBodies = null;
     }

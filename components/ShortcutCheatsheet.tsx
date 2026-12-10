@@ -1,28 +1,45 @@
 "use client";
 
 import { useEffect } from "react";
+import { formatShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
 
 type Props = {
   open: boolean;
   onClose: () => void;
 };
 
-const ROWS: { keys: string; action: string }[] = [
-  { keys: "Ctrl+B / I", action: "Bold / italic" },
-  { keys: "Ctrl+. / ,", action: "Superscript / subscript" },
-  { keys: "Ctrl+K", action: "Link" },
-  { keys: "Ctrl+Shift+F", action: "Footnote" },
-  { keys: "Ctrl+Shift+E / D", action: "Inline / display math" },
-  { keys: "Ctrl+Enter", action: "Apply & close math (in LaTeX box)" },
-  { keys: "Ctrl+F", action: "Find (soft highlights)" },
-  { keys: "Ctrl+H", action: "Find & replace" },
-  { keys: "Ctrl+\\", action: "Toggle markdown split / rich text" },
-  { keys: "Enter", action: "Next find match (in find box)" },
-  { keys: "?", action: "This cheatsheet (when not typing)" },
-  { keys: "Esc", action: "Close bubbles / dialogs" },
+/** Keys in ProseMirror notation (`Mod` = ⌘ on Apple, Ctrl elsewhere). */
+const ROWS: { keys: string[]; action: string }[] = [
+  { keys: ["Mod-b", "Mod-i"], action: "Bold / italic" },
+  { keys: ["Mod-Shift-s"], action: "Strikethrough" },
+  { keys: ["Mod-e"], action: "Inline code" },
+  { keys: ["Mod-.", "Mod-,"], action: "Superscript / subscript" },
+  { keys: ["Mod-k"], action: "Link" },
+  { keys: ["Mod-Shift-8", "Mod-Shift-7"], action: "Bullet / numbered list" },
+  { keys: ["Mod-Shift-b"], action: "Blockquote" },
+  { keys: ["Mod-Alt-1", "Mod-Alt-4"], action: "Heading 1 … 4" },
+  { keys: ["Mod-Alt-0"], action: "Paragraph" },
+  { keys: ["Mod-Shift-f"], action: "Footnote" },
+  { keys: ["Mod-Shift-e", "Mod-Shift-d"], action: "Inline / display math" },
+  { keys: ["Mod-Enter"], action: "Apply & close math (in LaTeX box)" },
+  { keys: ["Mod-f"], action: "Find (soft highlights)" },
+  // ⌘H hides the window on macOS; the handler also accepts Ctrl there.
+  { keys: ["Ctrl-h"], action: "Find & replace" },
+  { keys: ["Mod-\\"], action: "Toggle markdown split / rich text" },
+  { keys: ["Enter"], action: "Next find match (in find box)" },
+  { keys: ["?"], action: "This cheatsheet (when not typing)" },
+  { keys: ["Escape"], action: "Close bubbles / dialogs" },
 ];
 
+function rowKeys(keys: string[], mac: boolean): string {
+  if (keys[0] === "Escape") return "Esc";
+  const [first, ...rest] = keys.map((k) => formatShortcut(k, mac));
+  // "Ctrl+B / I": repeat only the final key after the first combo.
+  return [first, ...rest.map((k) => k.slice(mac ? k.search(/[^⌘⇧⌥⌃]/) : k.lastIndexOf("+") + 1))].join(" / ");
+}
+
 export function ShortcutCheatsheet({ open, onClose }: Props) {
+  const mac = useIsMac();
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
@@ -64,11 +81,11 @@ export function ShortcutCheatsheet({ open, onClose }: Props) {
         <ul className="space-y-2 text-sm">
           {ROWS.map((row) => (
             <li
-              key={row.keys}
+              key={row.action}
               className="flex items-baseline justify-between gap-3"
             >
               <kbd className="shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 font-mono text-[0.7rem]">
-                {row.keys}
+                {rowKeys(row.keys, mac)}
               </kbd>
               <span className="text-muted">{row.action}</span>
             </li>

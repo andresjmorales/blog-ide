@@ -71,6 +71,21 @@ export const TOOLBAR_ITEM_LABELS: Record<ToolbarItemId, string> = {
   cleanup: "Copyedit",
 };
 
+/**
+ * Tooltip / screen-reader names: the short label, spelled out where the
+ * label alone is ambiguous on a bare icon. Shortcuts are appended at render
+ * time (see `labelWithShortcut`).
+ */
+export const TOOLBAR_ITEM_TITLES: Record<ToolbarItemId, string> = {
+  ...TOOLBAR_ITEM_LABELS,
+  hr: "Divider (horizontal rule)",
+  table: "Insert table",
+  tex: "Insert math (TeX)",
+  footnote: "Insert footnote",
+  cite: "Cite: open Library, search, insert, or copy",
+  link: "Add or edit link",
+};
+
 /** Items that render as their own menus rather than a single toggle. */
 export const TOOLBAR_SLOT_ITEMS = new Set<ToolbarItemId>([
   "heading",

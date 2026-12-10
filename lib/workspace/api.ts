@@ -209,10 +209,15 @@ export async function deleteWorkspaceNode(nodeId: string): Promise<void> {
 }
 
 /** All document bodies for the current user in one round trip (export). */
-export async function listAllDocumentBodies(): Promise<Map<string, string>> {
-  const { data, error } = await client()
+export async function listAllDocumentBodies(
+  /** Restrict to these documents; every document when omitted. */
+  nodeIds?: string[]
+): Promise<Map<string, string>> {
+  if (nodeIds && nodeIds.length === 0) return new Map();
+  const query = client()
     .from("documents")
     .select("node_id, markdown, enc, ciphertext");
+  const { data, error } = await (nodeIds ? query.in("node_id", nodeIds) : query);
   if (error) throw error;
   const map = new Map<string, string>();
   const keys = getVaultKeys();

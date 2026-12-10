@@ -115,7 +115,11 @@ export function collectDocumentStats(doc: StatsNode): DocumentStats {
       return false;
     }
     if (name === "heading") headings += 1;
-    else if (name === "paragraph") paragraphs += 1;
+    // Blank lines and empty table cells are not paragraphs a writer would
+    // count. Test doubles without textContent still count.
+    else if (name === "paragraph" && node.textContent?.trim() !== "") {
+      paragraphs += 1;
+    }
     // Block boundaries and hard breaks separate words; other inline atoms
     // (inline math) are not prose and leave the surrounding text as is.
     if (node.isInline !== true || name === "hardBreak") body += "\n";

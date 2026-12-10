@@ -4,32 +4,38 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import { claimFloatZ } from "@/lib/pins/pinStore";
+import { formatShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
 
 export const TEX_INSERT_OPTIONS: {
   id: "inline" | "display";
   label: string;
   hint: string;
   title: string;
+  /** ProseMirror key notation; rendered per platform. */
+  keys: string;
   run: (editor: Editor) => void;
 }[] = [
   {
     id: "inline",
     label: "Inline math",
     hint: "$…$",
-    title: "Math inside a sentence (Ctrl+Shift+E)",
+    title: "Math inside a sentence",
+    keys: "Mod-Shift-e",
     run: (editor) => editor.chain().focus().insertInlineMath("x").run(),
   },
   {
     id: "display",
     label: "Display math",
     hint: "$$…$$",
-    title: "Centered equation on its own line (Ctrl+Shift+D)",
+    title: "Centered equation on its own line",
+    keys: "Mod-Shift-d",
     run: (editor) => editor.chain().focus().insertBlockMath("x^2").run(),
   },
 ];
 
 /** TeX toolbar button: pick inline `$…$` or display `$$…$$` math. */
 export function TexInsertMenu({ editor }: { editor: Editor }) {
+  const mac = useIsMac();
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(
     null
@@ -76,6 +82,7 @@ export function TexInsertMenu({ editor }: { editor: Editor }) {
         ref={buttonRef}
         type="button"
         title="Insert math (inline or display)"
+        aria-label="Insert math"
         aria-expanded={open}
         aria-haspopup="menu"
         onMouseDown={(event) => event.preventDefault()}
@@ -103,7 +110,7 @@ export function TexInsertMenu({ editor }: { editor: Editor }) {
                 key={option.id}
                 type="button"
                 role="menuitem"
-                title={option.title}
+                title={`${option.title} (${formatShortcut(option.keys, mac)})`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   option.run(editor);

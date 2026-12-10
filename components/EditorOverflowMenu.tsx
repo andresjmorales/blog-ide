@@ -10,7 +10,45 @@ export type OverflowAction = {
   label: string;
   onSelect: () => void;
   disabled?: boolean;
+  /** On/off tool (Bold, Superscript…): shows a check when on. */
+  checked?: boolean;
+  /** Right-aligned hint, e.g. a keyboard shortcut. */
+  hint?: string;
 };
+
+function ActionRow({
+  item,
+  onPick,
+}: {
+  item: OverflowAction;
+  onPick: () => void;
+}) {
+  const checkable = item.checked !== undefined;
+  return (
+    <button
+      type="button"
+      role={checkable ? "menuitemcheckbox" : "menuitem"}
+      aria-checked={checkable ? item.checked : undefined}
+      disabled={item.disabled}
+      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-foreground hover:bg-panel disabled:opacity-40"
+      // Keep the editor's selection while picking.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onPick}
+    >
+      {checkable ? (
+        <span aria-hidden className="w-3 shrink-0 text-accent">
+          {item.checked ? "✓" : ""}
+        </span>
+      ) : null}
+      <span className="flex-1">{item.label}</span>
+      {item.hint ? (
+        <span className="shrink-0 pl-3 font-mono text-[0.7rem] text-muted">
+          {item.hint}
+        </span>
+      ) : null}
+    </button>
+  );
+}
 
 export type OverflowSeparator = {
   kind: "separator";
@@ -211,6 +249,7 @@ export function EditorOverflowMenu({
                       aria-haspopup="menu"
                       aria-expanded={openSubmenu === item.id}
                       className="flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-foreground hover:bg-panel"
+                      onMouseDown={(event) => event.preventDefault()}
                       // Open, not toggle: hover already opened it, and a
                       // toggle would close it again on the same click.
                       onClick={(event) =>
@@ -234,20 +273,15 @@ export function EditorOverflowMenu({
                         }}
                       >
                         {item.items.map((sub) => (
-                          <button
+                          <ActionRow
                             key={sub.id}
-                            type="button"
-                            role="menuitem"
-                            disabled={sub.disabled}
-                            className="flex w-full px-3 py-1.5 text-left text-foreground hover:bg-panel disabled:opacity-40"
-                            onClick={() => {
+                            item={sub}
+                            onPick={() => {
                               setOpen(false);
                               setOpenSubmenu(null);
                               sub.onSelect();
                             }}
-                          >
-                            {sub.label}
-                          </button>
+                          />
                         ))}
                       </div>
                     )}
@@ -255,19 +289,14 @@ export function EditorOverflowMenu({
                 );
               }
               return (
-                <button
+                <ActionRow
                   key={item.id}
-                  type="button"
-                  role="menuitem"
-                  disabled={item.disabled}
-                  className="flex w-full px-3 py-1.5 text-left text-foreground hover:bg-panel disabled:opacity-40"
-                  onClick={() => {
+                  item={item}
+                  onPick={() => {
                     setOpen(false);
                     item.onSelect();
                   }}
-                >
-                  {item.label}
-                </button>
+                />
               );
             })}
           </div>,
