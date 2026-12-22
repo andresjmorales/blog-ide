@@ -22,6 +22,7 @@ import {
   chatCompletionStream,
   essayChatSystem,
   selectionChatSystem,
+  UnusableReplyError,
   unwrapMarkdownReply,
   type ChatContentPart,
   type ChatMessage,
@@ -338,21 +339,16 @@ export function AiSidebar({
     selection: AiSelection | null;
     essayMarkdown: string | null;
     includeEssay: boolean;
-    actionId?: AiActionId;
   }): string | undefined {
-    const addon = input.actionId ? `\n\n${actionSystemAddon(input.actionId)}` : "";
     if (input.scope === "selection" && input.selection) {
-      return (
-        selectionChatSystem({
-          selectionMarkdown: input.selection.text,
-          essayMarkdown: input.includeEssay ? input.essayMarkdown : null,
-        }) + addon
-      );
+      return selectionChatSystem({
+        selectionMarkdown: input.selection.text,
+        essayMarkdown: input.includeEssay ? input.essayMarkdown : null,
+      });
     }
     if (input.includeEssay && input.essayMarkdown) {
-      return essayChatSystem(input.essayMarkdown) + addon;
+      return essayChatSystem(input.essayMarkdown);
     }
-    if (input.actionId) return actionSystemAddon(input.actionId);
     return undefined;
   }
 
@@ -400,7 +396,11 @@ export function AiSidebar({
       actionId: opts.actionId,
       imageCount: images.parts.length || undefined,
     };
-    const history: Message[] = [...(opts.base ?? messages), userMessage];
+    // A reply stopped before its first word is blank; providers reject those.
+    const earlier = (opts.base ?? messages).filter(
+      (m) => m.role === "user" || m.content.trim()
+    );
+    const history: Message[] = [...earlier, userMessage];
     const assistantId = nextId();
     setMessages([
       ...history,
@@ -423,8 +423,10 @@ export function AiSidebar({
       selection,
       essayMarkdown: resolved.essayMarkdown,
       includeEssay: shouldIncludeEssay,
-      actionId: opts.actionId,
     });
+    const systemAddon = opts.actionId
+      ? actionSystemAddon(opts.actionId)
+      : undefined;
 
     const toApi = (withImages: boolean): ChatMessage[] =>
       history.map((m, i) => {
@@ -457,6 +459,7 @@ export function AiSidebar({
       chatCompletionStream({
         messages: toApi(withImages),
         system,
+        systemAddon,
         provider: provider ?? undefined,
         model: modelId ?? undefined,
         signal: controller.signal,
@@ -476,7 +479,8 @@ export function AiSidebar({
         // A provider that can't download an image fails the whole request;
         // answer without them rather than making the writer retry.
         const aborted = err instanceof DOMException && err.name === "AbortError";
-        if (aborted || images.parts.length === 0) throw err;
+        const unusable = err instanceof UnusableReplyError;
+        if (aborted || unusable || images.parts.length === 0) throw err;
         updateMessage(userMessage.id, () => ({ imageCount: undefined }));
         updateMessage(assistantId, () => ({ content: "" }));
         notices.push("Images could not be sent, so this answer is text-only.");
@@ -502,9 +506,13 @@ export function AiSidebar({
           current.filter((m) => !(m.id === assistantId && !m.content))
         );
       } else {
+        // Text before a mid-reply refusal isn't an answer, so drop it as well.
+        const unusable = err instanceof UnusableReplyError;
         setError(err instanceof Error ? err.message : "Request failed.");
         setMessages((current) =>
-          current.filter((m) => !(m.id === assistantId && !m.content.trim()))
+          current.filter(
+            (m) => !(m.id === assistantId && (unusable || !m.content.trim()))
+          )
         );
       }
     } finally {

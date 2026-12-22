@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/requireUser";
 import {
+  ANTHROPIC_MODELS,
   defaultModelForProvider,
   resolveModel,
 } from "@/lib/ai/models";
@@ -18,8 +19,15 @@ type ChatMessage = {
   content: string | ContentPart[];
 };
 
-/** Room for a full-essay rewrite without cutting off mid-document. */
+/**
+ * Room for a full-essay rewrite without cutting off mid-document. Claude's
+ * thinking counts toward the limit too. Requests that don't stream stay lower
+ * so they finish before HTTP timeouts.
+ */
 const MAX_OUTPUT_TOKENS = 16000;
+const MAX_STREAM_OUTPUT_TOKENS = 64000;
+const REFUSAL_ERROR =
+  "Claude's safety filter declined this request. Try rewording it or picking another model.";
 const MAX_IMAGES_PER_REQUEST = 20;
 const IMAGE_MEDIA = /^image\/(png|jpeg|gif|webp)$/;
 
@@ -83,14 +91,50 @@ function anthropicMessages(body: Body) {
     });
 }
 
-/** System prompt as a cached block: the essay context repeats every turn. */
+/**
+ * System prompt as a cached block: the essay context repeats every turn.
+ * The per-action addon follows it uncached, so switching actions still hits.
+ */
 function anthropicSystem(body: Body) {
   const system =
     body.system ||
     textOf(body.messages.find((m) => m.role === "system")?.content ?? "") ||
     undefined;
-  if (!system) return undefined;
-  return [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+  const blocks: Array<{
+    type: "text";
+    text: string;
+    cache_control?: { type: "ephemeral" };
+  }> = [];
+  if (system) {
+    blocks.push({ type: "text", text: system, cache_control: { type: "ephemeral" } });
+  }
+  if (body.systemAddon) blocks.push({ type: "text", text: body.systemAddon });
+  return blocks.length > 0 ? blocks : undefined;
+}
+
+function anthropicRequest(apiKey: string, body: Body, model: string): RequestInit {
+  const option = ANTHROPIC_MODELS.find((m) => m.id === model) ?? ANTHROPIC_MODELS[0];
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+  };
+  if (option.refusalFallback) {
+    headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
+  }
+  return {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: option.id,
+      max_tokens: body.stream ? MAX_STREAM_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS,
+      output_config: { effort: option.effort },
+      ...(option.refusalFallback ? { fallbacks: "default" } : {}),
+      system: anthropicSystem(body),
+      messages: anthropicMessages(body),
+      ...(body.stream ? { stream: true } : {}),
+    }),
+  };
 }
 
 function openAiMessages(body: Body) {
@@ -116,8 +160,9 @@ function openAiMessages(body: Body) {
       ),
     };
   });
-  if (body.system && !messages.some((m) => m.role === "system")) {
-    messages.unshift({ role: "system", content: body.system });
+  const system = [body.system, body.systemAddon].filter(Boolean).join("\n\n");
+  if (system && !messages.some((m) => m.role === "system")) {
+    messages.unshift({ role: "system", content: system });
   }
   return messages;
 }
@@ -127,6 +172,8 @@ type Body = {
   messages: ChatMessage[];
   /** Optional one-shot system prompt override. */
   system?: string;
+  /** Extra guidance that changes per request; kept out of the cached prompt. */
+  systemAddon?: string;
   /** Optional model id; validated against the allowlist in lib/ai/models.ts. */
   model?: string;
   /** When true, respond with text/event-stream deltas. */
@@ -204,23 +251,10 @@ function encodeSseDone(): Uint8Array {
 }
 
 async function chatAnthropic(apiKey: string, body: Body, model: string) {
-  const system = anthropicSystem(body);
-  const messages = anthropicMessages(body);
-
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: model || defaultModelForProvider("anthropic"),
-      max_tokens: MAX_OUTPUT_TOKENS,
-      system,
-      messages,
-    }),
-  });
+  const response = await fetch(
+    "https://api.anthropic.com/v1/messages",
+    anthropicRequest(apiKey, body, model)
+  );
 
   const payload = (await response.json()) as {
     content?: Array<{ type: string; text?: string }>;
@@ -230,6 +264,11 @@ async function chatAnthropic(apiKey: string, body: Body, model: string) {
 
   if (!response.ok) {
     throw new Error(payload.error?.message || `Anthropic HTTP ${response.status}`);
+  }
+
+  // A declined request is still HTTP 200, with no text or only part of it.
+  if (payload.stop_reason === "refusal") {
+    return NextResponse.json({ error: REFUSAL_ERROR, refused: true }, { status: 422 });
   }
 
   const text = (payload.content ?? [])
@@ -244,24 +283,10 @@ async function chatAnthropic(apiKey: string, body: Body, model: string) {
 }
 
 async function streamAnthropic(apiKey: string, body: Body, model: string) {
-  const system = anthropicSystem(body);
-  const messages = anthropicMessages(body);
-
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: model || defaultModelForProvider("anthropic"),
-      max_tokens: MAX_OUTPUT_TOKENS,
-      system,
-      messages,
-      stream: true,
-    }),
-  });
+  const response = await fetch(
+    "https://api.anthropic.com/v1/messages",
+    anthropicRequest(apiKey, body, model)
+  );
 
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as {
@@ -298,6 +323,15 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
                 delta?: { type?: string; text?: string; stop_reason?: string };
                 error?: { message?: string };
               };
+              if (
+                event.type === "message_delta" &&
+                event.delta?.stop_reason === "refusal"
+              ) {
+                controller.enqueue(
+                  encodeSse({ error: REFUSAL_ERROR, refused: true })
+                );
+                continue;
+              }
               if (
                 event.type === "message_delta" &&
                 event.delta?.stop_reason === "max_tokens"

@@ -7,6 +7,19 @@ export type AiModelOption = {
   hint: string;
 };
 
+/** How much a Claude model thinks before replying (`output_config.effort`). */
+export type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export type AnthropicModelOption = AiModelOption & {
+  /** Sent on every request: API defaults differ between models. */
+  effort: AnthropicEffort;
+  /**
+   * Let Anthropic retry a request its safety filters decline on another
+   * model (beta). Haiku has no server-side fallback.
+   */
+  refusalFallback: boolean;
+};
+
 /**
  * Picker and proxy allowlist. Compiled into the app, not loaded from
  * Anthropic or OpenAI, and not refreshed on a timer. A new id shows up
@@ -16,26 +29,42 @@ export type AiModelOption = {
  *
  * The first entry is the default for people who have not picked a model.
  */
-export const ANTHROPIC_MODELS: AiModelOption[] = [
+export const ANTHROPIC_MODELS: AnthropicModelOption[] = [
   {
-    id: "claude-sonnet-5-5",
-    label: "Sonnet 5.5",
+    id: "claude-sonnet-5-6",
+    label: "Sonnet 5.6",
     hint: "Default · fast",
+    effort: "medium",
+    refusalFallback: true,
   },
   {
+    id: "claude-opus-5-6",
+    label: "Opus 5.6",
+    hint: "Highest quality",
+    effort: "medium",
+    refusalFallback: true,
+  },
+  {
+    // Kept beside 5.6, which rejects accounts with zero data retention.
     id: "claude-opus-5-5",
     label: "Opus 5.5",
-    hint: "Highest quality",
+    hint: "Works with zero data retention",
+    effort: "medium",
+    refusalFallback: true,
   },
   {
-    id: "claude-fable-5-1",
-    label: "Fable 5.1",
+    id: "claude-fable-5-2",
+    label: "Fable 5.2",
     hint: "Deep reasoning",
+    effort: "high",
+    refusalFallback: true,
   },
   {
-    id: "claude-haiku-4-5-20251001",
-    label: "Haiku 4.5",
+    id: "claude-haiku-5-5",
+    label: "Haiku 5.5",
     hint: "Faster · cheaper",
+    effort: "medium",
+    refusalFallback: false,
   },
 ];
 
@@ -87,8 +116,11 @@ export function defaultModelForProvider(provider: AiProvider): string {
 
 /** Removed ids → their successor, so a saved pick moves up a version instead of resetting. */
 const REPLACED_MODELS: Record<string, string> = {
-  "claude-sonnet-5": "claude-sonnet-5-5",
-  "claude-sonnet-4-6": "claude-sonnet-5-5",
+  "claude-sonnet-5-5": "claude-sonnet-5-6",
+  "claude-sonnet-5": "claude-sonnet-5-6",
+  "claude-sonnet-4-6": "claude-sonnet-5-6",
+  "claude-fable-5-1": "claude-fable-5-2",
+  "claude-haiku-4-5-20251001": "claude-haiku-5-5",
 };
 
 export function resolveModel(

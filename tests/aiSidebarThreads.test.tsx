@@ -205,3 +205,109 @@ describe("AI chat across a reload", () => {
     expect(host!.textContent).toContain("Remembered reply");
   });
 });
+
+describe("replies with no usable text", () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+  afterEach(() => {
+    act(() => root?.unmount());
+    host?.remove();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a refusal, drops the partial reply, and doesn't resend it", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
+    );
+    const bodies: Array<{ messages: Array<{ role: string }> }> = [];
+    const replies = [
+      () =>
+        new Response(
+          'data: {"text":"Half an ans"}\n\ndata: {"error":"Declined.","refused":true}\n\n',
+          { headers: { "content-type": "text/event-stream" } }
+        ),
+      () => Response.json({ text: "Fine now." }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return replies.shift()!();
+      })
+    );
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <AiSidebar
+          essayAvailable
+          essayKey="a"
+          getDocumentMarkdown={() => "# A\n\n![x](https://e.example/x.png)\n"}
+        />
+      )
+    );
+    const images = [...host.querySelectorAll("label")]
+      .find((label) => label.textContent === "Images")!
+      .querySelector("input")!;
+    await act(async () => images.click());
+    const type = async (text: string) => {
+      const textarea = host!.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
+          .set!.call(textarea, text);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => host!.querySelector("form")!.requestSubmit());
+      await act(async () => {});
+    };
+    await type("First");
+    // A refusal isn't an image download failure, so it isn't retried.
+    expect(bodies).toHaveLength(1);
+    expect(host.textContent).toContain("Declined.");
+    expect(host.textContent).not.toContain("Half an ans");
+    expect(host.querySelector(".ai-thinking")).toBeNull();
+
+    await type("Second");
+    expect(host.textContent).toContain("Fine now.");
+    expect(bodies[1].messages.map((m) => m.role)).toEqual(["user", "user"]);
+  });
+
+  it("sends action guidance apart from the essay prompt", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
+    );
+    const bodies: Array<{ system: string; systemAddon?: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({ text: "Notes." });
+      })
+    );
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <AiSidebar essayAvailable essayKey="a" getDocumentMarkdown={() => "# A\n\nBody.\n"} />
+      )
+    );
+    for (const label of ["Proofread", "Critique"]) {
+      const chip = [...host.querySelectorAll("button")].find(
+        (button) => button.textContent === label
+      )!;
+      await act(async () => chip.click());
+      await act(async () => {});
+    }
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].system).toContain("Body.");
+    expect(bodies[1].system).toBe(bodies[0].system);
+    expect(bodies[0].systemAddon).toContain("proofread request");
+    expect(bodies[1].systemAddon).toContain("critique request");
+  });
+});

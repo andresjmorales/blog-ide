@@ -64,27 +64,31 @@ describe("canned action prompts", () => {
 
 describe("model allowlist", () => {
   it("falls back to provider default for unknown ids", () => {
-    expect(resolveModel("anthropic", "nope")).toBe("claude-sonnet-5-5");
+    expect(resolveModel("anthropic", "nope")).toBe("claude-sonnet-5-6");
     expect(resolveModel("openai", null)).toBe("gpt-4o-mini");
   });
 
   it("keeps newer models and still honors a saved id", () => {
     expect(modelsForProvider("anthropic").map((model) => model.id)).toEqual([
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
+      "claude-opus-5-6",
       "claude-opus-5-5",
-      "claude-fable-5-1",
-      "claude-haiku-4-5-20251001",
+      "claude-fable-5-2",
+      "claude-haiku-5-5",
     ]);
     expect(resolveModel("anthropic", "claude-opus-5-5")).toBe(
       "claude-opus-5-5"
     );
-    // Saved picks of removed Sonnets move to Sonnet 5.5.
-    expect(resolveModel("anthropic", "claude-sonnet-4-6")).toBe(
-      "claude-sonnet-5-5"
-    );
-    expect(resolveModel("anthropic", "claude-sonnet-5")).toBe(
-      "claude-sonnet-5-5"
-    );
+    // Saved picks of replaced models move up a version.
+    for (const [saved, successor] of [
+      ["claude-sonnet-4-6", "claude-sonnet-5-6"],
+      ["claude-sonnet-5", "claude-sonnet-5-6"],
+      ["claude-sonnet-5-5", "claude-sonnet-5-6"],
+      ["claude-fable-5-1", "claude-fable-5-2"],
+      ["claude-haiku-4-5-20251001", "claude-haiku-5-5"],
+    ]) {
+      expect(resolveModel("anthropic", saved)).toBe(successor);
+    }
     expect(modelsForProvider("openai").map((model) => model.id)).toEqual([
       "gpt-4o-mini",
       "gpt-4o",

@@ -469,6 +469,8 @@ function AiTab({
     scope: "essay" | "selection";
     suggestions: CopyeditSuggestion[];
     note: string;
+    /** The reply hit the length limit, so fixes may be missing. */
+    truncated: boolean;
   } | null>(null);
   const [states, setStates] = useState<Record<number, SuggestionState>>({});
 
@@ -501,12 +503,21 @@ function AiTab({
         dashTarget,
         custom,
       });
+      let truncated = false;
       const reply = await chatCompletion({
         system,
         messages: [{ role: "user", content: user }],
+        onTruncated: () => {
+          truncated = true;
+        },
       });
       const parsed = parseCopyeditReply(reply);
-      setResult({ kind, scope: selectionText ? "selection" : "essay", ...parsed });
+      setResult({
+        kind,
+        scope: selectionText ? "selection" : "essay",
+        ...parsed,
+        truncated,
+      });
     } catch (error) {
       showErrorToast(error, "AI copyedit failed.", "ai-copyedit");
     } finally {
@@ -622,9 +633,11 @@ function AiTab({
         <div className="mt-3">
           <div className="blogide-copyedit-summary">
             <p className="blogide-cleanup-hint is-flush">
-              {result.suggestions.length === 0
-                ? result.note || "Nothing to fix."
-                : `${result.suggestions.length} suggestion${result.suggestions.length === 1 ? "" : "s"} for the ${result.scope}.`}
+              {result.suggestions.length > 0
+                ? `${result.suggestions.length} suggestion${result.suggestions.length === 1 ? "" : "s"} for the ${result.scope}.`
+                : result.note || (result.truncated ? "" : "Nothing to fix.")}
+              {result.truncated &&
+                " The reply was cut off, so some fixes may be missing. Try a shorter selection."}
             </p>
             {open > 1 && (
               <MiniButton primary onClick={applyAll}>

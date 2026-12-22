@@ -996,7 +996,9 @@ export function DocumentWorkspace({
         system: IMPORT_CLEANUP_SYSTEM,
         provider,
       });
-      applyMarkdown(unwrapMarkdownReply(reply.trim()));
+      const cleaned = unwrapMarkdownReply(reply);
+      if (!cleaned) throw new Error("The model returned an empty document.");
+      applyMarkdown(cleaned);
     } catch (error) {
       showErrorToast(error, "Could not clean import.", "ai-import-cleanup");
     }
