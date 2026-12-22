@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { createExtensions } from "@/lib/editor/extensions";
 import { parseBody, serializeBody } from "@/lib/markdown/pipeline";
@@ -16,8 +16,17 @@ import {
 } from "@/lib/comments/acceptSuggestion";
 import type { CommentThread } from "@/lib/comments/types";
 
+const editors: Editor[] = [];
+
+// An open editor's DOM timer can fire after the test page is torn down.
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor.destroy();
+});
+
 function makeEditor(body: string) {
-  return new Editor({ extensions: createExtensions(), content: parseBody(body) });
+  const editor = new Editor({ extensions: createExtensions(), content: parseBody(body) });
+  editors.push(editor);
+  return editor;
 }
 
 /** Suggest replacing `find` with `insert` in the editor's text. */
