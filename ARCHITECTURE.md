@@ -39,6 +39,16 @@ markdown.
   written into the markdown. Invitees read the essay in a read-only TipTap
   editor built from the shared extension set, so anchors line up with the
   owner's text model.
+- Suggested edits are comment threads with `kind = 'suggestion'`: the anchor
+  quotes the words to change and `suggestion.insert` holds the new ones.
+  In Suggesting mode (`lib/comments/suggestMode.ts`) the invitee's editor
+  accepts typing, keeps at most one local draft against the owner's text,
+  refuses anything but text inside one paragraph in `filterTransaction`, and
+  puts the text back once the draft is saved. Accepting
+  (`lib/comments/acceptSuggestion.ts`) claims the suggestion on the server
+  first, then makes an ordinary edit in the owner's editor. It needs an exact
+  match with matching context, so a changed essay shows "Text changed"
+  instead of editing the wrong words.
 - Row-level security on every user-owned table and object path. Writes that
   carry invariants (document versions, quota counters, tree structure) are
   revoked for direct table access and must go through definer RPCs.
@@ -81,6 +91,12 @@ markdown.
   comes from the cached tree index, re-read on tab focus at most once a
   minute) and a "pull first?" prompt before a push would overwrite commits
   BlogIDE never pulled (`lib/github/remoteAhead.ts`).
+  Automatic backup (`lib/github/autoBackup.ts`, off by default, per browser
+  because the token is) runs the same push while the app is open: 3 minutes
+  after the last cloud save, at most every 10 minutes, one tab at a time. It
+  sends cloud copies only and skips, then reports, whatever a manual push
+  would ask about. `expectedShas` makes a commit that lands between the check
+  and the push win.
   Pull never creates a workspace node. Mapping badges in Files reflect whether
   the GitHub path still exists; same-name Files entries and GitHub extras
   under a mapped folder are called out so a `git mv` is not mistaken for a
@@ -222,6 +238,7 @@ lib/supabase/         Browser, server, and service-role clients
 lib/pins/             Floating pin / pop-out session store
 lib/preview/          Publication HTML, SSRF helpers, OG helpers, reader extracts
 lib/vault/            Optional E2EE vault (WebCrypto, session, move/reconcile)
+components/shell/     AppShell's hooks (tree loading, GitHub, phone surfaces) and Notes
 lib/github/           One-way GitHub backup (PAT, maps, Git Data push)
 lib/zotero/           Zotero Web API client (search + optional write) and device-local key
 lib/citations/        BibTeX format, Library Cite helpers, clipboard copy
@@ -237,6 +254,7 @@ lib/stripe/           Server Stripe client and env helpers
 supabase/schema.sql   Database bootstrap, RLS, and RPCs
 supabase/migrations/  Timestamped copies for db push workflows
 tests/                Round-trip and focused behavior tests
+e2e/                  Browser tests against a local Postgres and PostgREST
 ```
 
 ## Editor runtime
@@ -272,7 +290,8 @@ A letter in the essay body, not inside a footnote:
 5. **Harper underlines** — map decorations; drop squiggles on the edited word.
    WASM lint is *scheduled* (`harperLint`).
 6. **Comment highlights** (if the essay has threads) — map decorations.
-   Anchor re-resolution is *scheduled* (`commentAnchors`).
+   Suggested insertions are widgets in the same set. Anchor re-resolution
+   is *scheduled* (`commentAnchors`).
 7. **Bible refs** (if enabled) — remap hits; rescan a window of
    `BIBLE_SCAN_RADIUS` (160 characters) on each side of the change, sliced
    out of the edited text node. A reference that only clips that window is

@@ -98,7 +98,7 @@ export async function POST(request: Request) {
   if (betaRequired) {
     const { data: code, error: codeError } = await admin
       .from("beta_codes")
-      .select("code, redeemed_by")
+      .select("code, redeemed_by, redeemed_at")
       .eq("code", betaCode!)
       .maybeSingle();
 
@@ -112,7 +112,8 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
-    if (!code || code.redeemed_by) {
+    // redeemed_at outlives the account that used the code.
+    if (!code || code.redeemed_by || code.redeemed_at) {
       if (guessKey) {
         hitRateLimit(guessKey, BETA_GUESS_WINDOW_MS);
       }
@@ -171,6 +172,7 @@ export async function POST(request: Request) {
       })
       .eq("code", betaCode!)
       .is("redeemed_by", null)
+      .is("redeemed_at", null)
       .select("code");
 
     if (claimError || !claimed || claimed.length === 0) {

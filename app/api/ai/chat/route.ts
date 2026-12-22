@@ -118,7 +118,12 @@ function chosenEffort(body: Body) {
   return EFFORT_CHOICES.find((choice) => choice.id === body.effort)?.id;
 }
 
-function anthropicRequest(apiKey: string, body: Body, model: string): RequestInit {
+function anthropicRequest(
+  apiKey: string,
+  body: Body,
+  model: string,
+  signal: AbortSignal
+): RequestInit {
   const option = ANTHROPIC_MODELS.find((m) => m.id === model) ?? ANTHROPIC_MODELS[0];
   const effort = chosenEffort(body) ?? option.effort;
   const headers: Record<string, string> = {
@@ -132,6 +137,7 @@ function anthropicRequest(apiKey: string, body: Body, model: string): RequestIni
   return {
     method: "POST",
     headers,
+    signal,
     body: JSON.stringify({
       model: option.id,
       max_tokens: body.stream ? MAX_STREAM_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS,
@@ -223,18 +229,21 @@ export async function POST(request: Request) {
 
   const provider = body.provider as AiProvider;
   const model = resolveModel(provider, body.model);
+  // The writer pressed Stop or closed the tab: stop the provider as well, or
+  // it keeps writing (and billing their key) to the end of the reply.
+  const { signal } = request;
 
   try {
     if (body.stream) {
       if (provider === "anthropic") {
-        return await streamAnthropic(apiKey, body, model);
+        return await streamAnthropic(apiKey, body, model, signal);
       }
-      return await streamOpenAi(apiKey, body, model);
+      return await streamOpenAi(apiKey, body, model, signal);
     }
     if (provider === "anthropic") {
-      return await chatAnthropic(apiKey, body, model);
+      return await chatAnthropic(apiKey, body, model, signal);
     }
-    return await chatOpenAi(apiKey, body, model);
+    return await chatOpenAi(apiKey, body, model, signal);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "AI request failed.";
@@ -267,10 +276,15 @@ type AnthropicUsage = {
   output_tokens?: number | null;
 };
 
-async function chatAnthropic(apiKey: string, body: Body, model: string) {
+async function chatAnthropic(
+  apiKey: string,
+  body: Body,
+  model: string,
+  signal: AbortSignal
+) {
   const response = await fetch(
     "https://api.anthropic.com/v1/messages",
-    anthropicRequest(apiKey, body, model)
+    anthropicRequest(apiKey, body, model, signal)
   );
 
   const payload = (await response.json()) as {
@@ -299,10 +313,15 @@ async function chatAnthropic(apiKey: string, body: Body, model: string) {
   });
 }
 
-async function streamAnthropic(apiKey: string, body: Body, model: string) {
+async function streamAnthropic(
+  apiKey: string,
+  body: Body,
+  model: string,
+  signal: AbortSignal
+) {
   const response = await fetch(
     "https://api.anthropic.com/v1/messages",
-    anthropicRequest(apiKey, body, model)
+    anthropicRequest(apiKey, body, model, signal)
   );
 
   if (!response.ok) {
@@ -317,9 +336,14 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
   const upstream = response.body;
   if (!upstream) throw new Error("Anthropic returned no stream.");
 
+  const reader = upstream.getReader();
+  let stopped = false;
   const stream = new ReadableStream<Uint8Array>({
+    async cancel(reason) {
+      stopped = true;
+      await reader.cancel(reason).catch(() => {});
+    },
     async start(controller) {
-      const reader = upstream.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let servedBy = model;
@@ -338,6 +362,7 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
           for (const line of lines) {
+            if (stopped) return;
             const trimmed = line.trim();
             if (!trimmed.startsWith("data:")) continue;
             const data = trimmed.slice(5).trim();
@@ -411,13 +436,15 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
             }
           }
         }
-        controller.enqueue(encodeSseDone());
+        if (!stopped) controller.enqueue(encodeSseDone());
       } catch (error) {
+        if (stopped || signal.aborted) return;
         const message =
           error instanceof Error ? error.message : "Stream failed.";
         controller.enqueue(encodeSse({ error: message }));
       } finally {
-        controller.close();
+        // A cancelled stream is already closed; closing it again throws.
+        if (!stopped) controller.close();
       }
     },
   });
@@ -425,11 +452,17 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
   return sseResponse(stream);
 }
 
-async function chatOpenAi(apiKey: string, body: Body, model: string) {
+async function chatOpenAi(
+  apiKey: string,
+  body: Body,
+  model: string,
+  signal: AbortSignal
+) {
   const messages = openAiMessages(body);
 
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${apiKey}`,
@@ -457,11 +490,17 @@ async function chatOpenAi(apiKey: string, body: Body, model: string) {
   });
 }
 
-async function streamOpenAi(apiKey: string, body: Body, model: string) {
+async function streamOpenAi(
+  apiKey: string,
+  body: Body,
+  model: string,
+  signal: AbortSignal
+) {
   const messages = openAiMessages(body);
 
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${apiKey}`,
@@ -485,9 +524,14 @@ async function streamOpenAi(apiKey: string, body: Body, model: string) {
   const upstream = response.body;
   if (!upstream) throw new Error("OpenAI returned no stream.");
 
+  const reader = upstream.getReader();
+  let stopped = false;
   const stream = new ReadableStream<Uint8Array>({
+    async cancel(reason) {
+      stopped = true;
+      await reader.cancel(reason).catch(() => {});
+    },
     async start(controller) {
-      const reader = upstream.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       try {
@@ -498,6 +542,7 @@ async function streamOpenAi(apiKey: string, body: Body, model: string) {
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
           for (const line of lines) {
+            if (stopped) return;
             const trimmed = line.trim();
             if (!trimmed.startsWith("data:")) continue;
             const data = trimmed.slice(5).trim();
@@ -546,13 +591,15 @@ async function streamOpenAi(apiKey: string, body: Body, model: string) {
             }
           }
         }
-        controller.enqueue(encodeSseDone());
+        if (!stopped) controller.enqueue(encodeSseDone());
       } catch (error) {
+        if (stopped || signal.aborted) return;
         const message =
           error instanceof Error ? error.message : "Stream failed.";
         controller.enqueue(encodeSse({ error: message }));
       } finally {
-        controller.close();
+        // A cancelled stream is already closed; closing it again throws.
+        if (!stopped) controller.close();
       }
     },
   });

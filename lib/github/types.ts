@@ -96,5 +96,7 @@ export type GithubPushResult = {
   fileCount: number;
   /** GitHub already matched; no commit was created. */
   unchanged?: boolean;
+  /** Paths skipped because GitHub no longer had the expected version. */
+  leftAlone?: string[];
   htmlUrl: string;
 };

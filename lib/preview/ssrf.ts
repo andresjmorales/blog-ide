@@ -1,5 +1,7 @@
+import { lookup as lookupCallback } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 const BLOCKED_HOSTS = new Set([
   "localhost",
@@ -102,10 +104,55 @@ export async function assertSafePublicUrl(raw: string): Promise<SafeUrl> {
   return { href: parsed.href, hostname };
 }
 
+/**
+ * DNS lookup for the connection itself. assertSafePublicUrl resolves the
+ * host too, but a hostile DNS server can answer that check with a public
+ * address and the connection a moment later with a private one. Checking
+ * the addresses the socket is about to use closes that gap.
+ */
+export const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
+  lookupCallback(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "", 0);
+    if (
+      addresses.length === 0 ||
+      addresses.some((record) => isPrivateIp(record.address))
+    ) {
+      return callback(new Error("Host resolves to a private address"), "", 0);
+    }
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0].address, addresses[0].family);
+  });
+};
+
+let publicAgent: Agent | null = null;
+
+function getPublicAgent(): Agent {
+  publicAgent ??= new Agent({ connect: { lookup: publicOnlyLookup } });
+  return publicAgent;
+}
+
+/** undici's own fetch, because Node's built-in one rejects a foreign Agent. */
+async function fetchPublic(href: string, init: RequestInit): Promise<Response> {
+  try {
+    const response = await undiciFetch(href, {
+      ...(init as Parameters<typeof undiciFetch>[1]),
+      dispatcher: getPublicAgent(),
+    });
+    return response as unknown as Response;
+  } catch (error) {
+    // "fetch failed" hides the reason the routes report.
+    const cause = error instanceof Error ? error.cause : null;
+    if (cause instanceof Error && cause.message.includes("private address")) {
+      throw cause;
+    }
+    throw error;
+  }
+}
+
 const MAX_REDIRECTS = 5;
 
 /**
- * fetch() that validates every hop. `redirect: "follow"` would already have
+ * A fetch that validates every hop. `redirect: "follow"` would already have
  * sent the request to a private address before the final URL could be
  * checked, so redirects are followed by hand. The returned Response's `url`
  * is the final hop.
@@ -118,7 +165,7 @@ export async function safePublicFetch(
   let method = init.method ?? "GET";
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const safe = await assertSafePublicUrl(current);
-    const response = await fetch(safe.href, {
+    const response = await fetchPublic(safe.href, {
       ...init,
       method,
       redirect: "manual",

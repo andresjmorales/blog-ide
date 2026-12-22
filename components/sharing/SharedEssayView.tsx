@@ -8,6 +8,7 @@ import { CommentsRail, RefreshGlyph } from "@/components/comments/CommentsRail";
 import {
   CommentGlyph,
   SelectionCommentButton,
+  SuggestGlyph,
 } from "@/components/comments/SelectionCommentButton";
 import {
   clearCommentSession,
@@ -17,7 +18,7 @@ import {
   subscribeCommentSession,
   useCommentSession,
 } from "@/lib/comments/store";
-import { canWriteComments } from "@/lib/comments/types";
+import { canSuggestEdits, canWriteComments } from "@/lib/comments/types";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import { fileNameToTitle, parseTitle } from "@/lib/markdown/titleFrontmatter";
 import { SHARE_ROLE_LABELS, type ShareRole } from "@/lib/sharing/types";
@@ -50,6 +51,8 @@ export function SharedEssayView({
   const [refreshing, startRefresh] = useTransition();
   const [phone, setPhone] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** null until the reader picks: on with a keyboard, off on phones. */
+  const [suggestChoice, setSuggestChoice] = useState<boolean | null>(null);
   const session = useCommentSession();
 
   const { title, body } = useMemo(() => {
@@ -109,7 +112,19 @@ export function SharedEssayView({
       })
     : null;
   const openCount = session.threads.filter((t) => t.root.status === "open").length;
-  const writable = canWriteComments(session.access ?? role);
+  const access = session.access ?? role;
+  const writable = canWriteComments(access);
+  const canSuggest = canSuggestEdits(access);
+  const suggesting = canSuggest && (suggestChoice ?? !phone);
+
+  // Leaving with edits the server never got would lose them.
+  const unsaved = session.pending.length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   return (
     <div className="flex h-dvh min-h-0 flex-col">
@@ -131,9 +146,26 @@ export function SharedEssayView({
             <RefreshGlyph spinning={refreshing} />
           </button>
         </span>
-        <span className="ml-auto rounded border border-border px-2 py-0.5 text-xs text-muted">
-          {SHARE_ROLE_LABELS[role]}
-        </span>
+        {canSuggest ? (
+          <button
+            type="button"
+            className={`suggest-toggle ml-auto${suggesting ? " is-on" : ""}`}
+            aria-pressed={suggesting}
+            title={
+              suggesting
+                ? "Typing in the essay suggests edits. Click to only read and comment."
+                : "Type in the essay to suggest edits"
+            }
+            onClick={() => setSuggestChoice(!suggesting)}
+          >
+            <SuggestGlyph />
+            {suggesting ? "Suggesting" : "Viewing"}
+          </button>
+        ) : (
+          <span className="ml-auto rounded border border-border px-2 py-0.5 text-xs text-muted">
+            {SHARE_ROLE_LABELS[role]}
+          </span>
+        )}
         {phone && (
           <button
             type="button"
@@ -152,8 +184,15 @@ export function SharedEssayView({
           data-blogide-editor-scroll=""
         >
           <article className="mx-auto max-w-2xl px-6 py-10">
+            {suggesting && (
+              <p className="suggest-hint">
+                Click in the text and type to suggest a change. It goes to{" "}
+                {ownerName || "the author"} when you press Enter or click elsewhere; Esc
+                discards it.
+              </p>
+            )}
             <h1 className="shared-essay-title">{title}</h1>
-            <ReadOnlyEssay body={body} commentsEnabled />
+            <ReadOnlyEssay body={body} commentsEnabled suggesting={suggesting} />
           </article>
         </div>
         {!phone && (
@@ -168,7 +207,10 @@ export function SharedEssayView({
         </div>
       )}
       {writable && (
-        <SelectionCommentButton onStart={() => phone && setSheetOpen(true)} />
+        <SelectionCommentButton
+          canSuggest={canSuggest}
+          onStart={() => phone && setSheetOpen(true)}
+        />
       )}
     </div>
   );

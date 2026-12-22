@@ -86,6 +86,9 @@ export function WorkspaceConnectionDialog({
           <button
             type="button"
             className="app-dialog-btn"
+            // A full load on purpose: the client router needs the connection
+            // this dialog is reporting as down.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             onClick={() => window.location.assign("/")}
           >
             Leave editor

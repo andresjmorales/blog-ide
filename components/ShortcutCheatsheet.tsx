@@ -22,6 +22,7 @@ const ROWS: { keys: string[]; action: string }[] = [
   { keys: ["Mod-Shift-f"], action: "Footnote" },
   { keys: ["Mod-Shift-e", "Mod-Shift-d"], action: "Inline / display math" },
   { keys: ["Mod-Enter"], action: "Apply & close math (in LaTeX box)" },
+  { keys: ["Mod-p"], action: "Go to an essay / search all essays" },
   { keys: ["Mod-f"], action: "Find (soft highlights)" },
   // ⌘H hides the window on macOS; the handler also accepts Ctrl there.
   { keys: ["Ctrl-h"], action: "Find & replace" },

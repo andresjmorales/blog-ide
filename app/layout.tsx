@@ -6,7 +6,8 @@ import "katex/dist/katex.min.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { ThemeBoot } from "@/components/ThemeBoot";
 import { ToastHost } from "@/components/ToastHost";
-import { PRODUCT_DESCRIPTION, PRODUCT_NAME } from "@/lib/brand";
+import { PRODUCT_DESCRIPTION, PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
+import { getPublicSiteUrl } from "@/lib/siteUrl";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -22,6 +23,15 @@ export const metadata: Metadata = {
   title: PRODUCT_NAME,
   description: PRODUCT_DESCRIPTION,
   applicationName: PRODUCT_NAME,
+  metadataBase: new URL(getPublicSiteUrl()),
+  openGraph: {
+    type: "website",
+    siteName: PRODUCT_NAME,
+    title: PRODUCT_NAME,
+    description: PRODUCT_TAGLINE,
+  },
+  // The card image is app/opengraph-image.tsx.
+  twitter: { card: "summary_large_image" },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

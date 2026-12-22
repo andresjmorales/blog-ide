@@ -26,6 +26,11 @@ afterEach(async () => {
   dir = null;
 });
 
+vi.mock("undici", async (original) => ({
+  ...(await original<typeof import("undici")>()),
+  fetch: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 describe("localizeRemoteImages", () => {
   it("downloads public images and rewrites them to local files", async () => {
     dir = await mkdtemp(join(tmpdir(), "blogide-test-"));

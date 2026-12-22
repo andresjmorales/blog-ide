@@ -32,6 +32,43 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
 
+  # Sync, sharing and suggestions in a real browser, against our migrations
+  # on a real Postgres. No Supabase project or secrets involved.
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            e2e/.cache
+          key: e2e-${{ hashFiles('package-lock.json', 'e2e/backend/server.mjs') }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:build
+      - run: npm run e2e -- --trace off
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-failures
+          path: test-results
+
   # Build the Docker image and boot it once, so Dockerfile or entrypoint rot
   # shows up in the PR rather than on someone's server.
   docker:
@@ -90,10 +127,12 @@ jobs:
 
       # Pinned: CLI majors change defaults (3.0 made `db push` target the
       # local database), so bump this deliberately rather than via `latest`.
-      - uses: supabase/setup-cli@v1
+      # setup-cli v3 installs from npm; older majors download from GitHub
+      # releases and can fail on its rate limits.
+      - uses: supabase/setup-cli@v3
         if: steps.secrets.outputs.configured == 'true'
         with:
-          version: 3.0.0
+          version: 3.7.0
 
       - name: Link project and push migrations
         if: steps.secrets.outputs.configured == 'true'

@@ -151,6 +151,13 @@ async function dropPersistedKeys(): Promise<void> {
   }
 }
 
+/** Drop the keys at once, unsynced edits or not. For a deleted account. */
+export async function forgetVaultSession(): Promise<void> {
+  keys = null;
+  emit();
+  await dropPersistedKeys();
+}
+
 async function activate(
   dekBytes: Uint8Array,
   nodeId: string,

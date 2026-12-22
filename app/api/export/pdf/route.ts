@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/requireUser";
+import { attachmentDisposition } from "@/lib/export/contentDisposition";
 import {
   checkRateLimit,
   clientIpFromRequest,
@@ -44,15 +45,11 @@ export async function POST(request: Request) {
   try {
     const pdf = await markdownToPdf(markdown);
     hitRateLimit(`pandoc-export:${ip}`, WINDOW_MS);
-    const title = (body.title || "essay").replace(/[\\/:*?"<>|]+/g, "-");
-    const fileName = title.toLowerCase().endsWith(".pdf")
-      ? title
-      : `${title}.pdf`;
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Content-Disposition": attachmentDisposition(body.title, "pdf"),
       },
     });
   } catch (error) {

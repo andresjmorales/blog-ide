@@ -15,4 +15,8 @@ describe("githubErrorCopy", () => {
     expect(githubErrorCopy(new GithubApiError(404, "Not Found"))).toMatch(/repo not found/i);
     expect(githubErrorCopy(new GithubApiError(403, "forbidden"))).toMatch(/forbade/i);
   });
+
+  it("does not blame GitHub when Supabase failed", () => {
+    expect(githubErrorCopy({ message: "timed out", code: "" })).toMatch(/from the cloud \(timed out\)/);
+  });
 });

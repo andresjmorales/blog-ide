@@ -16,7 +16,9 @@ import {
   getCommentSession,
   setThreadPlacements,
   useCommentSessionValue,
+  type PendingSuggestion,
 } from "@/lib/comments/store";
+import type { CommentThread } from "@/lib/comments/types";
 import { footnoteIndexKey } from "@/lib/editor/footnoteNumbers";
 import { openFootnoteCardNear } from "@/lib/editor/footnoteOpen";
 import {
@@ -31,6 +33,29 @@ import {
 } from "@/lib/editor/workSchedule";
 
 const EMPTY_INPUT = { ranges: [], dots: [], activeThreadId: null };
+
+/** Suggestions still being saved are painted like saved ones. */
+function pendingThreads(pending: PendingSuggestion[]): CommentThread[] {
+  return pending.map(({ id, anchor, insert }) => ({
+    id,
+    root: {
+      id,
+      thread_id: null,
+      author_id: "",
+      author_name: null,
+      kind: "suggestion",
+      anchor,
+      suggestion: { insert },
+      body: "",
+      status: "open",
+      created_at: "",
+      updated_at: "",
+      resolved_at: null,
+      resolved_by: null,
+    },
+    replies: [],
+  }));
+}
 
 function onDocChange(
   editor: Editor,
@@ -56,6 +81,7 @@ function onDocChange(
  */
 export function useCommentHighlights(editor: Editor | null, enabled = true): void {
   const threads = useCommentSessionValue((s) => s.threads);
+  const pending = useCommentSessionValue((s) => s.pending);
   const activeThreadId = useCommentSessionValue((s) => s.activeThreadId);
   const revealNonce = useCommentSessionValue((s) => s.revealNonce);
 
@@ -65,14 +91,15 @@ export function useCommentHighlights(editor: Editor | null, enabled = true): voi
     const run = () => {
       if (editor.isDestroyed) return;
       const session = getCommentSession();
-      if (!enabled || session.threads.length === 0) {
+      const all = [...session.threads, ...pendingThreads(session.pending)];
+      if (!enabled || all.length === 0) {
         setCommentHighlights(editor, EMPTY_INPUT);
         if (enabled) setThreadPlacements({});
         return;
       }
       const result = resolveThreads(
         editor.state.doc,
-        session.threads,
+        all,
         session.activeThreadId,
         footnoteIndexKey.getState(editor.state)
       );
@@ -87,7 +114,7 @@ export function useCommentHighlights(editor: Editor | null, enabled = true): voi
       off();
       cancelEditorWork(workId);
     };
-  }, [editor, enabled, threads, activeThreadId]);
+  }, [editor, enabled, threads, pending, activeThreadId]);
 
   // The rail asked to show a thread: scroll to its highlight, or open the
   // footnote it lives in.

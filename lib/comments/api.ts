@@ -61,6 +61,35 @@ export function setThreadStatus(
   return rpc("set_thread_status", { p_thread_id: threadId, p_status: status });
 }
 
+export function addDocumentSuggestion(
+  nodeId: string,
+  anchor: CommentAnchor,
+  insert: string,
+  note: string
+): Promise<RpcResult> {
+  return rpc("add_document_suggestion", {
+    p_node_id: nodeId,
+    p_anchor: anchor,
+    p_insert: insert,
+    p_note: note,
+  });
+}
+
+export type SuggestionStatus = "open" | "accepted" | "rejected";
+
+/** Fails with already_decided unless the status is still `expected`. */
+export function setSuggestionStatus(
+  threadId: string,
+  status: SuggestionStatus,
+  expected: string
+): Promise<RpcResult> {
+  return rpc("set_suggestion_status", {
+    p_thread_id: threadId,
+    p_status: status,
+    p_expected: expected,
+  });
+}
+
 export type CommentParticipant = {
   id: string;
   name: string | null;

@@ -37,6 +37,11 @@ export function githubErrorCopy(error: unknown): string {
     return error.message;
   }
   if (error instanceof Error) return error.message;
+  // Supabase errors are plain objects: the essays couldn't be read.
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && message) {
+    return `Could not read your essays from the cloud (${message}).`;
+  }
   return "GitHub request failed.";
 }
 
@@ -250,6 +255,11 @@ export async function pushFilesToGithub(input: {
   files: GithubFile[];
   /** A function receives only the files that changed (unchanged are skipped). */
   message: string | ((files: GithubFile[]) => string);
+  /**
+   * The version of each path the caller checked (undefined: no file). A path
+   * that has changed since is left alone.
+   */
+  expectedShas?: Map<string, string | undefined>;
 }): Promise<GithubPushResult> {
   if (input.files.length === 0) {
     throw new Error("Nothing to push.");
@@ -298,7 +308,9 @@ export async function pushFilesToGithub(input: {
     baseTree = commit.tree.sha;
   }
 
+  const leftAlone: string[] = [];
   const unchangedResult = (): GithubPushResult => ({
+    leftAlone,
     owner,
     repo,
     branch,
@@ -315,6 +327,9 @@ export async function pushFilesToGithub(input: {
       input.token,
       `${base}/git/trees/${baseTree}?recursive=1`
     );
+    if (remote.truncated && input.expectedShas) {
+      throw new Error(`${owner}/${repo} is too large to check for changes.`);
+    }
     if (!remote.truncated) {
       const remoteShas = new Map<string, string>();
       for (const item of remote.tree ?? []) {
@@ -325,6 +340,13 @@ export async function pushFilesToGithub(input: {
       const changed: GithubFile[] = [];
       for (const file of files) {
         const path = file.path.replace(/^\/+/, "");
+        if (
+          input.expectedShas &&
+          input.expectedShas.get(path) !== remoteShas.get(path)
+        ) {
+          leftAlone.push(path);
+          continue;
+        }
         if (remoteShas.get(path) !== (await gitBlobSha(file.content))) {
           changed.push(file);
         }
@@ -420,6 +442,7 @@ export async function pushFilesToGithub(input: {
     branch,
     commitSha: commit.sha,
     fileCount: files.length,
+    leftAlone,
     htmlUrl:
       commit.html_url ||
       `https://github.com/${owner}/${repo}/commit/${commit.sha}`,

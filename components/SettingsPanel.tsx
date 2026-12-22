@@ -31,6 +31,7 @@ import {
   HOSTED_PRO_PRICE_LABEL,
 } from "@/lib/billing/plans";
 import { ProfilePhotoField } from "@/components/avatar/ProfilePhotoField";
+import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { GitHubSettingsSection } from "@/components/GitHubSettingsSection";
 import { MainSiteSettingsSection } from "@/components/MainSiteSettingsSection";
 import { PushbulletSettingsSection } from "@/components/PushbulletSettingsSection";
@@ -462,6 +463,7 @@ function SettingsDialog({
                   )}
                 </section>
               )}
+              {signedIn && <DeleteAccountSection email={email} paying={plan === "pro"} />}
             </>
           )}
 

@@ -15,6 +15,7 @@ import {
 } from "@tiptap/react";
 import { PinIcon, TrashIcon } from "@/components/icons";
 import { FootnoteSidenote } from "@/components/FootnoteSidenote";
+import { isEssayEditable } from "@/lib/editor/essayEditable";
 import { footnoteIndexKey, footnoteNumberAt } from "@/lib/editor/footnoteNumbers";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 import { useEssaySpellcheck } from "@/components/EssaySpellcheckContext";
@@ -74,7 +75,7 @@ export function FootnoteNodeView({
   const sidenoteRef = useRef<HTMLSpanElement | null>(null);
   const footnoteId = String(node.attrs.id ?? "");
   // Invitee view: the essay is read-only, so no drag, delete, or edits.
-  const readOnly = !outerEditor.isEditable;
+  const readOnly = !isEssayEditable(outerEditor);
   const [open, setOpen] = useState(() => {
     if (consumeFootnoteEditorOpen(footnoteId)) {
       stickyFootnoteIds.add(footnoteId);

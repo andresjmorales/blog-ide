@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { SuggestionMark } from "@/lib/comments/suggestions";
 
 /**
  * Comment highlights: decorations only, never marks, so comment activity
@@ -23,9 +24,16 @@ export type CommentFootnoteDot = {
   threadIds: string[];
 };
 
+/** An open suggestion: words to strike and words to show in their place. */
+export type SuggestionHighlight = {
+  threadId: string;
+  marks: SuggestionMark[];
+};
+
 export type CommentHighlightInput = {
   ranges: CommentHighlightRange[];
   dots: CommentFootnoteDot[];
+  suggestions?: SuggestionHighlight[];
   activeThreadId: string | null;
 };
 
@@ -67,6 +75,43 @@ function buildDecorations(
       )
     );
   }
+  for (const { threadId, marks } of input.suggestions ?? []) {
+    const active = threadId === input.activeThreadId ? " is-active" : "";
+    for (const mark of marks) {
+      if (mark.at < 0 || mark.at > size) continue;
+      if (mark.removed) {
+        decos.push(
+          Decoration.inline(
+            mark.removed.from,
+            mark.removed.to,
+            {
+              nodeName: "del",
+              class: `blogide-suggest-del${active}`,
+              [COMMENT_THREAD_ATTR]: threadId,
+            },
+            { threadId }
+          )
+        );
+      }
+      if (mark.insert) {
+        decos.push(
+          Decoration.widget(
+            mark.at,
+            () => {
+              const el = document.createElement("ins");
+              el.className = `blogide-suggest-ins${active}`;
+              el.setAttribute(COMMENT_THREAD_ATTR, threadId);
+              el.contentEditable = "false";
+              el.textContent = mark.insert;
+              return el;
+            },
+            // The caret types before the proposal, not after it.
+            { side: 1, threadId, key: `${threadId}:${mark.insert}${active}` }
+          )
+        );
+      }
+    }
+  }
   for (const dot of input.dots) {
     const node = doc.nodeAt(dot.pos);
     if (!node || node.type.name !== "footnoteRef") continue;
@@ -102,6 +147,9 @@ export function rangesEqual(
     if (x.threadId !== y.threadId || x.from !== y.from || x.to !== y.to) {
       return false;
     }
+  }
+  if (JSON.stringify(a.suggestions ?? []) !== JSON.stringify(b.suggestions ?? [])) {
+    return false;
   }
   for (let i = 0; i < a.dots.length; i++) {
     const x = a.dots[i];
@@ -154,8 +202,18 @@ export const CommentHighlights = Extension.create<CommentHighlightsOptions>({
               ? value.decorations
               : null;
           },
-          handleClick(view, pos) {
+          handleClick(view, pos, event) {
             if (!options.onActivate) return false;
+            // Proposed words aren't in the doc, so ask the element itself.
+            const target = event.target;
+            const inserted =
+              target instanceof Element
+                ? target.closest(`ins[${COMMENT_THREAD_ATTR}]`)
+                : null;
+            if (inserted) {
+              options.onActivate(inserted.getAttribute(COMMENT_THREAD_ATTR)!);
+              return false;
+            }
             const value = commentHighlightsKey.getState(view.state);
             if (!value || value.decorations === DecorationSet.empty) return false;
             const hits = value.decorations.find(pos, pos, (spec) =>
@@ -209,5 +267,8 @@ export function mappedCommentRange(
     (spec) => spec.threadId === threadId
   );
   if (hits.length === 0) return null;
-  return { from: hits[0].from, to: hits[0].to };
+  return {
+    from: Math.min(...hits.map((hit) => hit.from)),
+    to: Math.max(...hits.map((hit) => hit.to)),
+  };
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { PanelCaret } from "@/components/icons";
+import { parseWordGoal } from "@/lib/settings";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 import {
   collectRangeStats,
@@ -28,11 +29,13 @@ import { withMarkdownWords } from "@/lib/editor/markdownWordCount";
 
 type Props = {
   editor: Editor | null;
+  /** The essay a word goal belongs to; none in preview. */
+  nodeId?: string | null;
   open: boolean;
   onToggle: () => void;
 };
 
-export function DocumentOutline({ editor, open, onToggle }: Props) {
+export function DocumentOutline({ editor, nodeId = null, open, onToggle }: Props) {
   if (!editor) {
     return (
       <aside className="doc-outline" aria-label="Document outline">
@@ -53,6 +56,7 @@ export function DocumentOutline({ editor, open, onToggle }: Props) {
   return (
     <DocumentOutlineLive
       editor={editor}
+      nodeId={nodeId}
       open={open}
       onToggle={onToggle}
     />
@@ -82,10 +86,12 @@ function selectionSnapshotStats(
 
 function DocumentOutlineLive({
   editor,
+  nodeId,
   open,
   onToggle,
 }: {
   editor: Editor;
+  nodeId: string | null;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -112,6 +118,15 @@ function DocumentOutlineLive({
 
   const { prefs, updatePrefs } = useEditorPrefs();
   const countFootnotes = prefs.wordCountFootnotes;
+  const goal = (nodeId && prefs.wordGoals[nodeId]) || null;
+
+  function setGoal(next: number | null) {
+    if (!nodeId) return;
+    const wordGoals = { ...prefs.wordGoals };
+    if (next) wordGoals[nodeId] = next;
+    else delete wordGoals[nodeId];
+    updatePrefs({ wordGoals });
+  }
 
   /** Live readout of the highlighted text; null when nothing (or one word) is selected. */
   const [selectionStats, setSelectionStats] = useState<DocumentStats | null>(
@@ -219,6 +234,11 @@ function DocumentOutlineLive({
           <DocumentStatsFooter
             stats={stats}
             isSelection={selectionStats != null}
+            goal={
+              nodeId && !selectionStats ? (
+                <WordGoal words={essayStats.words} goal={goal} onChange={setGoal} />
+              ) : null
+            }
             footnoteWords={footnoteWords}
             countFootnotes={countFootnotes}
             onCountFootnotesChange={(next) =>
@@ -231,7 +251,11 @@ function DocumentOutlineLive({
       {!open && (
         <p
           className="doc-outline-collapsed-words"
-          title={formatWordCount(essayStats.words)}
+          title={
+            goal
+              ? `${formatWordCount(essayStats.words)} of ${goal.toLocaleString("en-US")}`
+              : formatWordCount(essayStats.words)
+          }
         >
           {essayStats.words.toLocaleString("en-US")}
         </p>
@@ -240,14 +264,91 @@ function DocumentOutlineLive({
   );
 }
 
+/** "680 of 1,500" with a bar, or a quiet way to set one. */
+function WordGoal({
+  words,
+  goal,
+  onChange,
+}: {
+  words: number;
+  goal: number | null;
+  onChange: (goal: number | null) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  if (draft !== null) {
+    const finish = () => {
+      onChange(parseWordGoal(draft));
+      setDraft(null);
+    };
+    return (
+      <form
+        className="doc-goal"
+        onSubmit={(event) => {
+          event.preventDefault();
+          finish();
+        }}
+      >
+        <input
+          autoFocus
+          type="text"
+          inputMode="numeric"
+          className="doc-goal-input"
+          aria-label="Word goal"
+          placeholder="Words, e.g. 1500"
+          title="Leave empty for no goal"
+          value={draft}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={finish}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setDraft(null);
+            }
+          }}
+        />
+      </form>
+    );
+  }
+  if (!goal) {
+    return (
+      <button type="button" className="doc-goal-btn" onClick={() => setDraft("")}>
+        Set a word goal
+      </button>
+    );
+  }
+  const reached = words >= goal;
+  return (
+    <button
+      type="button"
+      className="doc-goal-btn"
+      title="Change the goal"
+      onClick={() => setDraft(String(goal))}
+    >
+      <span className="doc-goal-track" aria-hidden>
+        <span
+          className={reached ? "doc-goal-fill is-reached" : "doc-goal-fill"}
+          style={{ width: `${Math.min(100, (words / goal) * 100)}%` }}
+        />
+      </span>
+      {reached
+        ? `Goal of ${goal.toLocaleString("en-US")} reached`
+        : `${(goal - words).toLocaleString("en-US")} to go of ${goal.toLocaleString("en-US")}`}
+    </button>
+  );
+}
+
 function DocumentStatsFooter({
   stats,
+  goal,
   isSelection,
   footnoteWords,
   countFootnotes,
   onCountFootnotesChange,
 }: {
   stats: DocumentStats;
+  goal: React.ReactNode;
   isSelection: boolean;
   footnoteWords: number;
   countFootnotes: boolean;
@@ -272,6 +373,7 @@ function DocumentStatsFooter({
           {formatReadingTime(stats.readingMinutes, stats.words)}
         </span>
       </div>
+      {goal}
       <dl className="doc-stats-grid">
         <div>
           <dt>Characters</dt>

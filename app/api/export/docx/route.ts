@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/requireUser";
+import { attachmentDisposition } from "@/lib/export/contentDisposition";
 import {
   checkRateLimit,
   clientIpFromRequest,
@@ -43,16 +44,12 @@ export async function POST(request: Request) {
   try {
     const docx = await markdownToDocx(markdown);
     hitRateLimit(`pandoc-export:${ip}`, WINDOW_MS);
-    const title = (body.title || "essay").replace(/[\\/:*?"<>|]+/g, "-");
-    const fileName = title.toLowerCase().endsWith(".docx")
-      ? title
-      : `${title}.docx`;
     return new NextResponse(new Uint8Array(docx), {
       status: 200,
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Content-Disposition": attachmentDisposition(body.title, "docx"),
       },
     });
   } catch (error) {
