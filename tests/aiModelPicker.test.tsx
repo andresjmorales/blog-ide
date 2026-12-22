@@ -57,8 +57,7 @@ describe("AI model picker", () => {
 
   it("lists the OpenAI catalog when that key is active", async () => {
     const options = await renderWithKey("openai");
-    expect(options.map((option) => option.id)).toContain("gpt-5.5");
-    expect(options.map((option) => option.id)).toContain("gpt-4.1");
-    expect(options[0]?.id).toBe("gpt-4o-mini");
+    expect(options.map((option) => option.id)).toContain("gpt-6.2-sol");
+    expect(options[0]?.id).toBe("gpt-6-luna");
   });
 });

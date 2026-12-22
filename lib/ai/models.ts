@@ -77,38 +77,24 @@ export const ANTHROPIC_MODELS: AnthropicModelOption[] = [
 
 export const OPENAI_MODELS: AiModelOption[] = [
   {
-    id: "gpt-4o-mini",
-    label: "GPT-4o mini",
-    hint: "Default · fast",
+    // Default because it costs about what GPT-4o mini, the old default, did.
+    id: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    hint: "Default · cheapest",
   },
   {
-    id: "gpt-4o",
-    label: "GPT-4o",
-    hint: "Higher quality",
+    id: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+    hint: "Fast · natural writing",
   },
   {
-    id: "gpt-4.1-mini",
-    label: "GPT-4.1 mini",
-    hint: "Fast · stronger",
+    id: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
+    hint: "Everyday · stronger",
   },
   {
-    id: "gpt-4.1",
-    label: "GPT-4.1",
-    hint: "Strong writing",
-  },
-  {
-    id: "gpt-5.4-mini",
-    label: "GPT-5.4 mini",
-    hint: "Current · fast",
-  },
-  {
-    id: "gpt-5.4",
-    label: "GPT-5.4",
-    hint: "Current · stronger",
-  },
-  {
-    id: "gpt-5.5",
-    label: "GPT-5.5",
+    id: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
     hint: "Highest quality",
   },
 ];
@@ -138,6 +124,14 @@ const REPLACED_MODELS: Record<string, string> = {
   "claude-sonnet-4-6": "claude-sonnet-5-6",
   "claude-fable-5-1": "claude-fable-5-2",
   "claude-haiku-4-5-20251001": "claude-haiku-5-5",
+  // OpenAI picks go to the closest price, so nobody's bill jumps.
+  "gpt-4o-mini": "gpt-6-luna",
+  "gpt-4.1-mini": "gpt-6-luna",
+  "gpt-5.4-mini": "gpt-6.1-terra",
+  "gpt-4o": "gpt-6.2-sol",
+  "gpt-4.1": "gpt-6.2-sol",
+  "gpt-5.4": "gpt-6.2-sol",
+  "gpt-5.5": "gpt-6.2-sol",
 };
 
 export function resolveModel(

@@ -65,7 +65,7 @@ describe("canned action prompts", () => {
 describe("model allowlist", () => {
   it("falls back to provider default for unknown ids", () => {
     expect(resolveModel("anthropic", "nope")).toBe("claude-sonnet-5-6");
-    expect(resolveModel("openai", null)).toBe("gpt-4o-mini");
+    expect(resolveModel("openai", null)).toBe("gpt-6-luna");
   });
 
   it("keeps newer models and still honors a saved id", () => {
@@ -90,15 +90,18 @@ describe("model allowlist", () => {
       expect(resolveModel("anthropic", saved)).toBe(successor);
     }
     expect(modelsForProvider("openai").map((model) => model.id)).toEqual([
-      "gpt-4o-mini",
-      "gpt-4o",
-      "gpt-4.1-mini",
-      "gpt-4.1",
-      "gpt-5.4-mini",
-      "gpt-5.4",
-      "gpt-5.5",
+      "gpt-6-luna",
+      "gpt-6.1-terra",
+      "gpt-6.2-sol",
+      "gpt-6.3-astra",
     ]);
-    expect(resolveModel("openai", "gpt-5.5")).toBe("gpt-5.5");
+    for (const [saved, successor] of [
+      ["gpt-4o-mini", "gpt-6-luna"],
+      ["gpt-4.1", "gpt-6.2-sol"],
+      ["gpt-5.4-mini", "gpt-6.1-terra"],
+    ]) {
+      expect(resolveModel("openai", saved)).toBe(successor);
+    }
   });
 });
 

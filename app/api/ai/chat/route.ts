@@ -165,7 +165,8 @@ function openAiMessages(body: Body) {
   });
   const system = [body.system, body.systemAddon].filter(Boolean).join("\n\n");
   if (system && !messages.some((m) => m.role === "system")) {
-    messages.unshift({ role: "system", content: system });
+    // Current OpenAI models take instructions as `developer`, not `system`.
+    messages.unshift({ role: "developer", content: system });
   }
   return messages;
 }

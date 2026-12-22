@@ -194,9 +194,10 @@ describe("OpenAI requests", () => {
       new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
     await chatCompletion({ messages, system: "ESSAY", systemAddon: "ACTION" });
     expect(sent[0].body.messages[0]).toEqual({
-      role: "system",
+      role: "developer",
       content: "ESSAY\n\nACTION",
     });
+    expect(sent[0].body.model).toBe("gpt-6-luna");
     expect(sent[0].body.fallbacks).toBeUndefined();
   });
 });
