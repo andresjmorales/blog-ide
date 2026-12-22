@@ -24,24 +24,10 @@ import { WorkspaceConnectionDialog } from "@/components/WorkspaceConnectionDialo
 import { WorkspaceBootSplash } from "@/components/WorkspaceBootSplash";
 import { HelpPanel } from "@/components/HelpPanel";
 import {
-  classifyWorkspaceFailure,
-  type WorkspaceFailureKind,
-} from "@/lib/workspace/connectionError";
-import {
   formatWorkspaceBootLabel,
-  nextRetryDelaySec,
   shouldShowConnectionDialog,
 } from "@/lib/workspace/bootPolicy";
-import {
-  loadCachedWorkspaceTree,
-  saveCachedWorkspaceTree,
-} from "@/lib/workspace/treeCache";
-import {
-  BOOT_SLOW_HINT_MS,
-  OPEN_DOC_FLUSH_TIMEOUT_MS,
-  withTimeout,
-  WORKSPACE_READ_TIMEOUT_MS,
-} from "@/lib/net/timeout";
+import { OPEN_DOC_FLUSH_TIMEOUT_MS, withTimeout } from "@/lib/net/timeout";
 import { UserMenu } from "@/components/UserMenu";
 import { AiSidebar } from "@/components/AiSidebar";
 import type { AiSelection } from "@/lib/ai/selection";
@@ -49,8 +35,6 @@ import { EditorPrefsProvider } from "@/components/EditorPrefsContext";
 import { DocumentSessionProvider } from "@/components/DocumentSessionContext";
 import { FileExplorer } from "@/components/FileExplorer";
 import { UploadStatusBar } from "@/components/UploadStatusBar";
-import { useGithubAutoBackup } from "@/components/useGithubAutoBackup";
-import { GitHubMapDialog } from "@/components/GitHubMapDialog";
 import { VaultCreateDialog } from "@/components/VaultCreateDialog";
 import { VaultUnlockDialog } from "@/components/VaultUnlockDialog";
 import {
@@ -89,8 +73,6 @@ import {
 import {
   createWorkspaceNode,
   deleteWorkspaceNode,
-  ensureDefaultWorkspace,
-  listWorkspaceNodes,
   moveWorkspaceNode,
   renameWorkspaceNode,
   setWorkspaceNodeColor,
@@ -125,10 +107,7 @@ import {
   subscribeVaultSession,
   tryRestoreVaultSession,
 } from "@/lib/vault/session";
-import {
-  loadDocumentTitles,
-  setTitleFromMarkdown,
-} from "@/lib/workspace/docTitles";
+import { setTitleFromMarkdown } from "@/lib/workspace/docTitles";
 import { showErrorToast, showSuccessToast, showToast } from "@/lib/ui/toast";
 import {
   workspaceDeleteToastMessage,
@@ -143,29 +122,13 @@ import {
 } from "@/lib/export/backupImport";
 import { downloadWorkspaceZip } from "@/lib/export/workspaceZip";
 import { importPandocFile } from "@/lib/pandoc/client";
-import { listGithubMapNodes, resolveGithubBindings } from "@/lib/github/files";
-import {
-  githubErrorCopy,
-  invalidateGithubTreeCache,
-} from "@/lib/github/client";
+import { resolveGithubBindings } from "@/lib/github/files";
+import { githubErrorCopy } from "@/lib/github/client";
 import {
   fetchGithubFileFromLink,
   GITHUB_IMPORT_LINK_HINT,
 } from "@/lib/github/importUrl";
-import {
-  collectGithubDocumentBodies,
-  inspectGithubPush,
-  pushWorkspaceToGithubWithStatus,
-  showGithubPushToast,
-} from "@/lib/github/push";
-import { loadGithubMapStatuses } from "@/lib/github/health";
-import {
-  applyGithubPullToDocument,
-  prepareGithubPull,
-  type GithubPullFile,
-} from "@/lib/github/pull";
-import { githubBasename, requireGithubDocumentPath } from "@/lib/github/repo";
-import { remapGithubMaps, type GithubPushIssue } from "@/lib/github/status";
+import { githubBasename } from "@/lib/github/repo";
 import {
   loadGithubSettings,
   saveGithubSettings,
@@ -175,15 +138,6 @@ import { startPushbulletCapture } from "@/lib/pushbullet/runtime";
 import { startNtfyCapture } from "@/lib/ntfy/runtime";
 import { hydrateAccountSecrets } from "@/lib/secrets/client";
 import { NOTES_CHANGED_EVENT } from "@/lib/capture/seen";
-import type { GithubMapStatus, GithubSyncMap } from "@/lib/github/types";
-import { GitHubPullDialog, type GithubPullApply } from "@/components/GitHubPullDialog";
-import { gitBlobSha } from "@/lib/github/blobSha";
-import { recordGithubSyncBases } from "@/lib/github/syncBase";
-import { GitHubDiffDialog } from "@/components/GitHubDiffDialog";
-import {
-  GitHubPushWarningDialog,
-  type GithubPushRemap,
-} from "@/components/GitHubPushWarningDialog";
 import {
   documentIdsInSubtree,
   collectSubtreeIds,
@@ -196,45 +150,31 @@ import {
   pickDefaultOpenDocument,
   uniqueSiblingName,
 } from "@/lib/workspace/tree";
-import {
-  loadActiveDocumentId,
-  saveActiveDocumentId,
-} from "@/lib/workspace/activeDocument";
 import type { WorkspaceNode } from "@/lib/workspace/types";
 import { classifyConflict } from "@/lib/workspace/conflicts";
 import {
   flushSyncQueue,
-  formatSyncLabel,
-  getSyncStatus,
   openDocument,
   saveLocal,
-  subscribeSyncStatus,
   syncDocument,
-  type SyncStatus,
 } from "@/lib/sync/engine";
 import { openPopOut } from "@/lib/pins/popOutStore";
 import { PopOutLayer } from "@/components/pins/PopOutLayer";
 import { MobilePinViewer } from "@/components/mobile/MobilePinViewer";
 import { MobileSurfaceSwitcher } from "@/components/mobile/MobileSurfaceSwitcher";
 import { ShellChat } from "@/components/shell/ShellChat";
+import { useAppFrame } from "@/components/shell/useAppFrame";
+import { useGithubBackup } from "@/components/shell/useGithubBackup";
+import { useIsMobileViewport } from "@/components/shell/useIsMobileViewport";
+import { useMobileSurface } from "@/components/shell/useMobileSurface";
+import { useWorkspaceTree } from "@/components/shell/useWorkspaceTree";
+import {
+  SyncStateIcon,
+  useStableSyncBanner,
+  useSyncStatusLabel,
+} from "@/components/shell/SyncState";
 import { useUnreadNotes } from "@/components/shell/useUnreadNotes";
-import { saveEnrichedLibraryLink } from "@/lib/citations/libraryCite";
-import {
-  findLibraryLinkByUrl,
-  hydrateLibraryFromCloud,
-} from "@/lib/library/sessionLibrary";
-import {
-  extractSharedUrl,
-  isMobileSurface,
-  loadLastMobileSurface,
-  parseSurfaceParam,
-  resolveStartSurface,
-  saveLastMobileSurface,
-  sharedLinkTitle,
-  SURFACE_HISTORY_KEY,
-  SURFACE_PARAM,
-  type MobileSurface,
-} from "@/lib/mobile/surface";
+import type { MobileSurface } from "@/lib/mobile/surface";
 import {
   closeDockablePanelPin,
   isDockablePanelPinOpen,
@@ -270,44 +210,7 @@ const MIN_PANEL = 180;
 const MAX_PANEL = 480;
 const MIN_SHELL = 140;
 const MAX_SHELL = 480;
-const MD_BREAKPOINT = 768;
 
-/**
- * Identity of a tree listing for change detection. The open essay's
- * updated_at is left out: our own autosaves bump it every few seconds.
- */
-function treeSignature(
-  list: WorkspaceNode[],
-  ignoreUpdatedAtFor: string | null
-): string {
-  return JSON.stringify(
-    list.map((node) =>
-      node.id === ignoreUpdatedAtFor ? { ...node, updated_at: null } : node
-    )
-  );
-}
-
-/** Documents that are new in `next` or whose row changed since `prev`. */
-function changedDocumentIds(
-  prev: WorkspaceNode[],
-  next: WorkspaceNode[],
-  ignoreId: string | null
-): Set<string> {
-  const before = new Map(prev.map((node) => [node.id, node]));
-  const changed = new Set<string>();
-  for (const node of next) {
-    if (node.kind !== "document" || node.id === ignoreId) continue;
-    const old = before.get(node.id);
-    if (
-      !old ||
-      old.updated_at !== node.updated_at ||
-      old.parent_id !== node.parent_id
-    ) {
-      changed.add(node.id);
-    }
-  }
-  return changed;
-}
 
 const noopSubscribe = () => () => {};
 
@@ -318,106 +221,6 @@ function useHydrated() {
     () => true,
     () => false
   );
-}
-
-function subscribeMobileViewport(onStoreChange: () => void) {
-  const mq = window.matchMedia(`(max-width: ${MD_BREAKPOINT - 1}px)`);
-  mq.addEventListener("change", onStoreChange);
-  return () => mq.removeEventListener("change", onStoreChange);
-}
-
-function getMobileViewport() {
-  return window.matchMedia(`(max-width: ${MD_BREAKPOINT - 1}px)`).matches;
-}
-
-/** True when viewport is below the md breakpoint (phone / small tablet). */
-function useIsMobileViewport() {
-  return useSyncExternalStore(
-    subscribeMobileViewport,
-    getMobileViewport,
-    () => false
-  );
-}
-
-/** Launch params the app consumes once: shortcut surface + Android share. */
-const LAUNCH_PARAMS = [SURFACE_PARAM, "url", "text", "title"] as const;
-
-function historySurface(state: unknown): MobileSurface | null {
-  const value = (state as Record<string, unknown> | null)?.[
-    SURFACE_HISTORY_KEY
-  ];
-  return isMobileSurface(value) ? value : null;
-}
-
-/** Share-sheet link → Library. Returns false when nothing usable was shared. */
-async function saveSharedLink(params: URLSearchParams): Promise<boolean> {
-  const fields = {
-    url: params.get("url"),
-    text: params.get("text"),
-    title: params.get("title"),
-  };
-  const url = extractSharedUrl(fields);
-  if (!url) return false;
-  try {
-    await hydrateLibraryFromCloud();
-    if (findLibraryLinkByUrl(url)) {
-      showToast("Already in your Library.");
-      return true;
-    }
-    await saveEnrichedLibraryLink({ url, title: sharedLinkTitle(fields, url) });
-    showSuccessToast("Saved to Library.", undefined, "library-share");
-  } catch (error) {
-    showErrorToast(error, "Could not save the shared link.", "library-share");
-  }
-  return true;
-}
-
-function useSyncStatusLabel() {
-  const [status, setStatus] = useState<SyncStatus>(getSyncStatus);
-  const [nowTick, setNowTick] = useState(0);
-  useEffect(() => subscribeSyncStatus(setStatus), []);
-  // Refresh relative "Synced 6h30m ago" without waiting for another sync event.
-  useEffect(() => {
-    const id = window.setInterval(() => setNowTick((n) => n + 1), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  // nowTick forces a re-read of relative times ("just now" → "1m ago").
-  void nowTick;
-  return { status, label: formatSyncLabel(status) };
-}
-
-/**
- * Debounce conflict / sync banners so brief races (set then clear within
- * a few hundred ms) never paint a flash of amber.
- */
-function useStableSyncBanner(status: SyncStatus, delayMs = 400) {
-  const [confirmed, setConfirmed] = useState<{
-    message: string;
-    conflictCopyId: string | null;
-  } | null>(null);
-
-  useEffect(() => {
-    // Always defer setState (timeout) — sync setState-in-effect trips lint.
-    if (!status.message) {
-      const id = window.setTimeout(() => setConfirmed(null), 0);
-      return () => window.clearTimeout(id);
-    }
-    const id = window.setTimeout(() => {
-      setConfirmed({
-        message: status.message!,
-        conflictCopyId: status.conflictCopyId,
-      });
-    }, delayMs);
-    return () => window.clearTimeout(id);
-  }, [status.message, status.conflictCopyId, delayMs]);
-
-  // Hide immediately when the source message clears (don't wait on state).
-  if (!status.message) return null;
-  if (!confirmed || confirmed.message !== status.message) return null;
-  return {
-    message: status.message,
-    conflictCopyId: status.conflictCopyId,
-  };
 }
 
 export function AppShell({
@@ -471,14 +274,6 @@ function AppShellContent({
   // clean editor, and toggling them never rewrites the synced desktop layout.
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false);
-  // Phones show one full-screen surface; the Editor stays mounted underneath.
-  const [mobileSurface, setMobileSurfaceState] =
-    useState<MobileSurface>("editor");
-  // AI / Library mount on first visit, then stay mounted so a chat or search
-  // survives switching away.
-  const [visitedSurfaces, setVisitedSurfaces] = useState<
-    ReadonlySet<MobileSurface>
-  >(() => new Set(["editor"]));
   const [shellRefreshKey, setShellRefreshKey] = useState(0);
   const getMarkdownForAiRef = useRef<() => string | null>(() => null);
   const applyMarkdownRef = useRef<(markdown: string) => void>(() => {});
@@ -487,39 +282,35 @@ function AppShellContent({
     (markdown: string, selection: AiSelection) => boolean
   >(() => false);
   const flushDocumentRef = useRef<() => Promise<void>>(async () => {});
-  const [githubMapOpen, setGithubMapOpen] = useState(false);
-  const [githubMapInitial, setGithubMapInitial] = useState<{
-    nodeId: string;
-    existing: GithubSyncMap | null;
-    defaultRepo: string;
-    defaultBranch: string;
-  } | null>(null);
-  const [githubStatuses, setGithubStatuses] = useState<GithubMapStatus[]>([]);
-  const [githubEpoch, setGithubEpoch] = useState(0);
-  const [pullOpen, setPullOpen] = useState(false);
-  const [pullFiles, setPullFiles] = useState<GithubPullFile[]>([]);
-  const [diffNodeId, setDiffNodeId] = useState<string | null>(null);
-  const [diffFile, setDiffFile] = useState<GithubPullFile | null>(null);
-  const [diffLoading, setDiffLoading] = useState(false);
-  const [diffError, setDiffError] = useState<string | null>(null);
-  const [pullUnmapped, setPullUnmapped] = useState<
-    Array<{ repo: string; branch: string; path: string; looksLike?: string }>
-  >([]);
-  const [pullBusy, setPullBusy] = useState(false);
-  const [pullError, setPullError] = useState<string | null>(null);
-  const [pushWarnOpen, setPushWarnOpen] = useState(false);
-  const [pushIssues, setPushIssues] = useState<GithubPushIssue[]>([]);
-  const [pushScope, setPushScope] = useState<"workspace" | { nodeId: string }>(
-    "workspace"
-  );
-  const [pushBusy, setPushBusy] = useState(false);
   const [deletedFootnotes, setDeletedFootnotes] = useState<DeletedFootnote[]>(
     []
   );
   const restoreRef = useRef<(id: string) => void>(() => {});
   const dismissRef = useRef<(id: string) => void>(() => {});
 
-  const [nodes, setNodes] = useState<WorkspaceNode[]>([]);
+  const {
+    nodes,
+    nodesRef,
+    docTitles,
+    setDocTitles,
+    refreshDocTitles,
+    activeNodeId,
+    setActiveNodeId,
+    refreshTree,
+    requestTreeRefresh,
+    recoverWorkspace,
+    bootWorkspace,
+    treeLoading,
+    treeError,
+    treeErrorKind,
+    treeStale,
+    bootSlow,
+    bootAttempts,
+    retryInSec,
+    offlineEssayId,
+    dismissedConnectionDialog,
+    setDismissedConnectionDialog,
+  } = useWorkspaceTree(previewMode, userEmail);
   const vaultUnlocked = useSyncExternalStore(
     subscribeVaultSession,
     isVaultUnlocked,
@@ -534,10 +325,6 @@ function AppShellContent({
   const [createVaultOpen, setCreateVaultOpen] = useState(false);
   const [unlockVaultOpen, setUnlockVaultOpen] = useState(false);
   const [vaultRow, setVaultRow] = useState<UserVaultRow | null>(null);
-  const githubMapNodes = useMemo(
-    () => listGithubMapNodes(nodesWithDisplayNames(nodes, vaultNames)),
-    [nodes, vaultNames]
-  );
   const notesChannels = useMemo(
     () =>
       listInboxChannels(nodes).map((node) => ({
@@ -549,45 +336,14 @@ function AppShellContent({
   const notesChannelKey = notesChannels
     .map((channel) => `${channel.id}:${channel.name}`)
     .join("|");
-  const githubByNode = useMemo(() => {
-    const map = new Map<string, GithubMapStatus>();
-    for (const status of githubStatuses) {
-      if (!status.stale) map.set(status.nodeId, status);
-    }
-    return map;
-  }, [githubStatuses]);
-  const [docTitles, setDocTitles] = useState<Map<string, string>>(
-    () => new Map()
-  );
-  const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [resolverCopyId, setResolverCopyId] = useState<string | null>(null);
   const [dismissedConflictId, setDismissedConflictId] = useState<string | null>(
     null
   );
   const [documentReloadKey, setDocumentReloadKey] = useState(0);
-  const [treeLoading, setTreeLoading] = useState(!previewMode);
-  const [treeError, setTreeError] = useState<string | null>(null);
-  const [treeErrorKind, setTreeErrorKind] =
-    useState<WorkspaceFailureKind>("unknown");
-  /** Empty tree after wake/stale auth — keep prior nodes and offer Retry. */
-  const [treeStale, setTreeStale] = useState(false);
-  const [bootSlow, setBootSlow] = useState(false);
-  const [bootAttempts, setBootAttempts] = useState(0);
-  const [retryInSec, setRetryInSec] = useState<number | null>(null);
-  const [offlineEssayId, setOfflineEssayId] = useState<string | null>(null);
-  const [dismissedConnectionDialog, setDismissedConnectionDialog] =
-    useState(false);
-  const bootInFlightRef = useRef(false);
-  const bootCancelledRef = useRef(false);
-  const bootAttemptsRef = useRef(0);
-  const countdownTimerRef = useRef<number | null>(null);
-  const slowHintTimerRef = useRef<number | null>(null);
-  const nodesRef = useRef<WorkspaceNode[]>([]);
-  const activeNodeIdRef = useRef<string | null>(null);
   const pushbulletSessionRef = useRef<ReturnType<
     typeof startPushbulletCapture
   > | null>(null);
-  const titlesRequestRef = useRef(0);
   const { status: syncStatus, label: syncLabel } = useSyncStatusLabel();
   const syncBanner = useStableSyncBanner(syncStatus);
   const dialog = useAppDialog();
@@ -631,14 +387,6 @@ function AppShellContent({
   useEffect(() => {
     prefsRef.current = storedPrefs;
   }, [storedPrefs]);
-
-  useEffect(() => {
-    nodesRef.current = nodes;
-  }, [nodes]);
-
-  useEffect(() => {
-    activeNodeIdRef.current = activeNodeId;
-  }, [activeNodeId]);
 
   useEffect(() => {
     if (previewMode) return;
@@ -698,7 +446,7 @@ function AppShellContent({
     } catch (error) {
       showErrorToast(error, "Could not lock the vault.");
     }
-  }, [userEmail, setDocTitles, setActiveNodeId]);
+  }, [userEmail, setDocTitles, setActiveNodeId, nodesRef]);
 
   const openCreateVault = useCallback(() => {
     setSettingsOpen(false);
@@ -740,7 +488,7 @@ function AppShellContent({
       ntfy.stop();
       pushbulletSessionRef.current = null;
     };
-  }, [previewMode]);
+  }, [previewMode, nodesRef]);
 
   useEffect(() => {
     pushbulletSessionRef.current?.channelsChanged();
@@ -755,52 +503,6 @@ function AppShellContent({
       window.removeEventListener(NOTES_CHANGED_EVENT, onNotesChanged);
     };
   }, []);
-
-  const refreshGithubStatuses = useCallback(async () => {
-    if (previewMode) return;
-    try {
-      const settings = await loadGithubSettings({ cached: true });
-      const statuses = await loadGithubMapStatuses({
-        nodes: nodesRef.current,
-        settings,
-        token: loadGithubToken() || null,
-      });
-      setGithubStatuses(statuses);
-    } catch {
-      // Mapping badges are advisory; a failed check shouldn't block the editor.
-    }
-  }, [previewMode]);
-
-  useEffect(() => {
-    if (previewMode) return;
-    const timer = window.setTimeout(() => {
-      void refreshGithubStatuses();
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [previewMode, nodes, githubEpoch, refreshGithubStatuses]);
-
-  const bumpGithubEpoch = useCallback(() => setGithubEpoch((value) => value + 1), []);
-  useGithubAutoBackup(!previewMode, bumpGithubEpoch);
-
-  // Commits made outside BlogIDE: re-read GitHub when the tab comes back
-  // into focus (at most once a minute) so the "new on GitHub" badge shows.
-  useEffect(() => {
-    if (previewMode) return;
-    let last = Date.now();
-    function onFocus() {
-      if (document.visibilityState === "hidden") return;
-      if (Date.now() - last < 60_000) return;
-      last = Date.now();
-      invalidateGithubTreeCache();
-      void refreshGithubStatuses();
-    }
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-    };
-  }, [previewMode, refreshGithubStatuses]);
 
   const update = useCallback((patch: Partial<EditorPrefs>, persist = true) => {
     setPrefs((p) => {
@@ -930,105 +632,16 @@ function AppShellContent({
     setShellRefreshKey((k) => k + 1);
   }, [setShellRefreshKey]);
 
-  const showMobileSurface = useCallback((surface: MobileSurface) => {
-    setMobileSurfaceState(surface);
-    setVisitedSurfaces((prev) =>
-      prev.has(surface) ? prev : new Set(prev).add(surface)
-    );
-    saveLastMobileSurface(surface);
-  }, [setMobileSurfaceState, setVisitedSurfaces]);
-
-  /**
-   * Header switcher. Leaving the Editor pushes one history entry (swapped in
-   * place between Notes / AI / Library), so Android Back returns to the
-   * Editor instead of closing the app.
-   */
-  const switchMobileSurface = useCallback(
-    (next: MobileSurface) => {
-      setMobileLeftOpen(false);
-      const state = (window.history.state ?? {}) as Record<string, unknown>;
-      const current = historySurface(state);
-      const onSurfaceEntry = current != null && current !== "editor";
-      if (next === "editor") {
-        // popstate below lands us on the Editor.
-        if (onSurfaceEntry) window.history.back();
-        else showMobileSurface("editor");
-        return;
-      }
-      if (current === next) {
-        showMobileSurface(next);
-        return;
-      }
-      const entry = { ...state, [SURFACE_HISTORY_KEY]: next };
-      if (onSurfaceEntry) window.history.replaceState(entry, "");
-      else window.history.pushState(entry, "");
-      showMobileSurface(next);
-    },
-    [setMobileLeftOpen, showMobileSurface]
+  const closeMobileFiles = useCallback(
+    () => setMobileLeftOpen(false),
+    [setMobileLeftOpen]
   );
-
-  useEffect(() => {
-    function onPopState(event: PopStateEvent) {
-      showMobileSurface(historySurface(event.state) ?? "editor");
-    }
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [showMobileSurface]);
-
-  // Once per load: home-screen shortcuts (?surface=notes), Android shares
-  // (?url= / ?text=), then the Start-on preference. Launch params are
-  // stripped so a reload doesn't re-save the link.
-  const launchHandled = useRef(false);
-  useEffect(() => {
-    if (!hydrated || launchHandled.current) return;
-    launchHandled.current = true;
-    const url = new URL(window.location.href);
-    const params = url.searchParams;
-    const hadParams = LAUNCH_PARAMS.some((key) => params.has(key));
-    let requested = parseSurfaceParam(params.get(SURFACE_PARAM));
-    const sharing = params.has("url") || params.has("text");
-    if (sharing) {
-      void saveSharedLink(new URLSearchParams(params));
-      requested = "library";
-    }
-    const existing = historySurface(window.history.state);
-    if (hadParams) {
-      for (const key of LAUNCH_PARAMS) params.delete(key);
-      const state = { ...(window.history.state ?? {}) } as Record<
-        string,
-        unknown
-      >;
-      delete state[SURFACE_HISTORY_KEY];
-      window.history.replaceState(state, "", url.pathname + url.search + url.hash);
-    }
-
-    if (!getMobileViewport()) {
-      if (requested && requested !== "editor") {
-        const panel: PanelId = requested === "notes" ? "shell" : requested;
-        applyLayout(showPanel(panelLayout, panel));
-      }
-      return;
-    }
-
-    // A reload keeps its history entry: stay on that surface.
-    if (!hadParams && existing) {
-      showMobileSurface(existing);
-      return;
-    }
-    const start = resolveStartSurface({
-      param: requested,
-      start: prefs.mobileStartSurface,
-      last: loadLastMobileSurface(),
-    });
-    if (start !== "editor") {
-      window.history.pushState(
-        { ...(window.history.state ?? {}), [SURFACE_HISTORY_KEY]: start },
-        ""
-      );
-    }
-    showMobileSurface(start);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- launch only
-  }, [hydrated]);
+  const { mobileSurface, visitedSurfaces, switchMobileSurface } = useMobileSurface({
+    hydrated,
+    start: prefs.mobileStartSurface,
+    onSwitch: closeMobileFiles,
+    onDesktopLaunch: (panel) => applyLayout(showPanel(panelLayout, panel)),
+  });
 
   const handlePopInPanel = useCallback(
     (panelId: PanelId, side: DockSide) => {
@@ -1066,36 +679,6 @@ function AppShellContent({
     [deletedFootnotes]
   );
 
-  const refreshDocTitles = useCallback(
-    (
-      list: WorkspaceNode[],
-      options?: { onlyIds?: ReadonlySet<string>; localOnly?: boolean }
-    ) => {
-      const onlyIds = options?.onlyIds;
-      if (onlyIds) {
-        // Partial refresh: merge, and never cancel a full load in flight.
-        if (onlyIds.size === 0) return;
-        void loadDocumentTitles(list, { onlyIds }).then((titles) => {
-          setDocTitles((prev) => {
-            const next = new Map(prev);
-            for (const id of onlyIds) {
-              const title = titles.get(id);
-              if (title) next.set(id, title);
-              else next.delete(id);
-            }
-            return next;
-          });
-        });
-        return;
-      }
-      const requestId = ++titlesRequestRef.current;
-      void loadDocumentTitles(list, options).then((titles) => {
-        if (titlesRequestRef.current === requestId) setDocTitles(titles);
-      });
-    },
-    [setDocTitles]
-  );
-
   const handleExplorerTitleChange = useCallback(
     (nodeId: string, title: string) => {
       setDocTitles((prev) => {
@@ -1115,56 +698,16 @@ function AppShellContent({
     [activeNodeId, setDocTitles]
   );
 
-  const refreshTree = useCallback(
-    async (opts?: { allowEmptyWipe?: boolean }) => {
-      if (previewMode) return false;
-      try {
-        const list = await listWorkspaceNodes();
-        // Stale/missing session often returns [] with no error under RLS —
-        // don't blank a tree the user already had loaded.
-        if (
-          list.length === 0 &&
-          nodesRef.current.length > 0 &&
-          !opts?.allowEmptyWipe
-        ) {
-          setTreeStale(true);
-          return false;
-        }
-        // Every autosave bumps the saved essay's updated_at and asks for a
-        // refresh. When that is the only difference, keep the current array
-        // (no explorer re-render) and skip reloading every essay's title,
-        // which downloads the body of every document in the workspace.
-        const ignoreId = activeNodeIdRef.current;
-        const signature = treeSignature(list, ignoreId);
-        if (signature !== treeSignature(nodesRef.current, ignoreId)) {
-          // Only re-read titles of essays that are new, were saved
-          // elsewhere, or moved (in/out of Trash); a Notes capture or a
-          // folder rename doesn't need every essay body again.
-          refreshDocTitles(list, {
-            onlyIds: changedDocumentIds(nodesRef.current, list, ignoreId),
-          });
-        }
-        setNodes((prev) =>
-          treeSignature(prev, ignoreId) === signature ? prev : list
-        );
-        setTreeError(null);
-        setTreeStale(false);
-        return true;
-      } catch (error) {
-        setTreeError(
-          error instanceof Error ? error.message : "Could not load files."
-        );
-        return false;
-      }
-    },
-    [
-      previewMode,
-      refreshDocTitles,
-      setNodes,
-      setTreeError,
-      setTreeStale,
-    ]
-  );
+  const github = useGithubBackup({
+    previewMode,
+    nodes,
+    nodesRef,
+    vaultNames,
+    activeNodeId,
+    flushDocumentRef,
+    applyMarkdownRef,
+    onPulled: () => refreshDocTitles(nodesRef.current),
+  });
 
   const restoringVaultNamesRef = useRef(false);
   useEffect(() => {
@@ -1238,7 +781,7 @@ function AppShellContent({
         vaultReconcileRef.current = false;
       }
     })();
-  }, [vaultUnlocked, previewMode, nodes.length, refreshTree]);
+  }, [vaultUnlocked, previewMode, nodes.length, refreshTree, nodesRef]);
 
   function handleReviewConflict(copyId: string) {
     setResolverCopyId(copyId);
@@ -1265,282 +808,7 @@ function AppShellContent({
     await refreshTree();
   }
 
-  /** Revalidate auth after idle tabs (Firefox throttles token refresh). */
-  // The open essay asks for a tree refresh after every autosave push (each
-  // pause in typing). Its own updated_at is ignored by the tree signature,
-  // so coalesce those to one tree read per 10s; explicit actions (create,
-  // rename, move…) still call refreshTree directly.
-  const treeRefreshThrottleRef = useRef<{
-    last: number;
-    timer: number | null;
-  }>({ last: 0, timer: null });
-  const requestTreeRefresh = useCallback(() => {
-    const throttle = treeRefreshThrottleRef.current;
-    if (throttle.timer != null) return;
-    const run = () => {
-      throttle.timer = null;
-      throttle.last = Date.now();
-      void refreshTree();
-    };
-    const wait = throttle.last + 10_000 - Date.now();
-    if (wait <= 0) run();
-    else throttle.timer = window.setTimeout(run, wait);
-  }, [refreshTree]);
-  useEffect(() => {
-    const throttle = treeRefreshThrottleRef.current;
-    return () => {
-      if (throttle.timer != null) window.clearTimeout(throttle.timer);
-    };
-  }, []);
-
-  const recoverWorkspace = useCallback(async () => {
-    if (previewMode) return;
-    if (bootInFlightRef.current) return;
-    try {
-      await withTimeout(
-        (async () => {
-          const supabase = createClient();
-          const { data: sessionData } = await supabase.auth.getSession();
-          if (!sessionData.session) {
-            await supabase.auth.refreshSession();
-          } else {
-            // Nudge refresh so a near-expiry token is renewed on wake.
-            const expiresAt = sessionData.session.expires_at ?? 0;
-            if (expiresAt * 1000 < Date.now() + 60_000) {
-              await supabase.auth.refreshSession();
-            }
-          }
-          const ok = await refreshTree();
-          if (!ok && nodesRef.current.length > 0) {
-            setTreeStale(true);
-          }
-        })(),
-        WORKSPACE_READ_TIMEOUT_MS
-      );
-    } catch {
-      if (nodesRef.current.length > 0) setTreeStale(true);
-    }
-  }, [previewMode, refreshTree, setTreeStale]);
-
-  // Remember the open essay across refreshes (skip null so boot can restore).
-  useEffect(() => {
-    if (previewMode || !activeNodeId) return;
-    saveActiveDocumentId(activeNodeId);
-  }, [activeNodeId, previewMode]);
-
-  const clearBootTimers = useCallback(() => {
-    if (countdownTimerRef.current != null) {
-      window.clearInterval(countdownTimerRef.current);
-      countdownTimerRef.current = null;
-    }
-    if (slowHintTimerRef.current != null) {
-      window.clearTimeout(slowHintTimerRef.current);
-      slowHintTimerRef.current = null;
-    }
-  }, []);
-
-  const openRememberedDocument = useCallback(
-    (list: WorkspaceNode[], scratchpadId?: string | null) => {
-      const remembered = loadActiveDocumentId();
-      const rememberedOk =
-        remembered != null &&
-        list.some(
-          (node) =>
-            node.id === remembered &&
-            node.kind === "document" &&
-            !isInTrash(node.id, list) &&
-            (isVaultUnlocked() || !isInVault(node.id, list))
-        );
-      const openList = isVaultUnlocked()
-        ? list
-        : list.filter((n) => !isInVault(n.id, list));
-      setActiveNodeId((current) => {
-        if (current) return current;
-        if (rememberedOk) return remembered;
-        return pickDefaultOpenDocument(openList, { scratchpadId });
-      });
-    },
-    [setActiveNodeId]
-  );
-
-  const hydrateCachedTree = useCallback(() => {
-    if (nodesRef.current.length > 0) return;
-    const cached = loadCachedWorkspaceTree(userEmail);
-    if (!cached?.nodes.length) return;
-    setNodes(cached.nodes);
-    // Local copies only: boot fetches the real titles right after this.
-    refreshDocTitles(cached.nodes, { localOnly: true });
-    openRememberedDocument(cached.nodes, cached.scratchpadId);
-  }, [openRememberedDocument, refreshDocTitles, setNodes, userEmail]);
-
-  const scheduleBootRetry = useCallback(
-    (delaySec: number, retry: () => void) => {
-      clearBootTimers();
-      let remaining = delaySec;
-      setRetryInSec(remaining);
-      countdownTimerRef.current = window.setInterval(() => {
-        remaining -= 1;
-        if (remaining <= 0) {
-          if (countdownTimerRef.current != null) {
-            window.clearInterval(countdownTimerRef.current);
-            countdownTimerRef.current = null;
-          }
-          setRetryInSec(null);
-          retry();
-          return;
-        }
-        setRetryInSec(remaining);
-      }, 1000);
-    },
-    [clearBootTimers, setRetryInSec]
-  );
-
-  const bootWorkspace = useCallback(async () => {
-    if (previewMode) return false;
-    if (bootInFlightRef.current) return false;
-    bootInFlightRef.current = true;
-    clearBootTimers();
-    setRetryInSec(null);
-    setTreeLoading(true);
-    setBootSlow(false);
-    slowHintTimerRef.current = window.setTimeout(() => {
-      setBootSlow(true);
-    }, BOOT_SLOW_HINT_MS);
-
-    hydrateCachedTree();
-
-    let failedKind: WorkspaceFailureKind | null = null;
-    try {
-      const ids = await ensureDefaultWorkspace();
-      const list = await listWorkspaceNodes();
-      setNodes(list);
-      refreshDocTitles(list);
-      openRememberedDocument(list, ids.scratchpadId);
-      saveCachedWorkspaceTree(userEmail, list, ids.scratchpadId ?? null);
-      setTreeError(null);
-      setTreeErrorKind("unknown");
-      setTreeStale(false);
-      setBootAttempts(0);
-      bootAttemptsRef.current = 0;
-      setOfflineEssayId(null);
-      setDismissedConnectionDialog(false);
-      return true;
-    } catch (error) {
-      const nextAttempts = bootAttemptsRef.current + 1;
-      bootAttemptsRef.current = nextAttempts;
-      setBootAttempts(nextAttempts);
-      failedKind = classifyWorkspaceFailure(error);
-      setTreeErrorKind(failedKind);
-      setTreeError(
-        error instanceof Error
-          ? error.message
-          : "Could not reach BlogIDE’s cloud workspace."
-      );
-      if (nodesRef.current.length === 0) {
-        const remembered = loadActiveDocumentId();
-        if (remembered) {
-          void getLocalDoc(remembered).then((local) => {
-            if (local) setOfflineEssayId(remembered);
-          });
-        }
-      }
-      return false;
-    } finally {
-      if (slowHintTimerRef.current != null) {
-        window.clearTimeout(slowHintTimerRef.current);
-        slowHintTimerRef.current = null;
-      }
-      setBootSlow(false);
-      setTreeLoading(false);
-      bootInFlightRef.current = false;
-      const retryable =
-        failedKind === "network" || failedKind === "unknown";
-      if (
-        !bootCancelledRef.current &&
-        retryable &&
-        bootAttemptsRef.current > 0
-      ) {
-        scheduleBootRetry(nextRetryDelaySec(bootAttemptsRef.current), () => {
-          void bootWorkspace();
-        });
-      }
-    }
-  }, [
-    clearBootTimers,
-    hydrateCachedTree,
-    openRememberedDocument,
-    previewMode,
-    refreshDocTitles,
-    scheduleBootRetry,
-    setNodes,
-    setTreeError,
-    setTreeErrorKind,
-    setTreeLoading,
-    setTreeStale,
-    userEmail,
-  ]);
-
-  useEffect(() => {
-    if (previewMode) return;
-    // Defer: bootWorkspace setStates; sync call in effect trips set-state-in-effect.
-    bootCancelledRef.current = false;
-    let cancelled = false;
-    const id = window.setTimeout(() => {
-      if (cancelled) return;
-      void bootWorkspace();
-    }, 0);
-    function onOnline() {
-      if (cancelled) return;
-      void bootWorkspace();
-    }
-    window.addEventListener("online", onOnline);
-    return () => {
-      cancelled = true;
-      bootCancelledRef.current = true;
-      window.clearTimeout(id);
-      window.removeEventListener("online", onOnline);
-      clearBootTimers();
-    };
-  }, [previewMode, bootWorkspace, clearBootTimers]);
-
-  // Anchor the header/toolbar: the app scrolls in inner panes, so lock the
-  // page itself while the shell is mounted.
-  useEffect(() => {
-    document.documentElement.classList.add("app-shell-lock");
-    return () => document.documentElement.classList.remove("app-shell-lock");
-  }, []);
-
-  // iOS ignores interactive-widget=resizes-content: when the keyboard opens
-  // it pans the page instead, sliding the header off-screen. Track the
-  // visual viewport height into --app-height (the shell root uses it) and
-  // undo any pan, so the caret scrolls inside the editor pane instead.
-  useEffect(() => {
-    if (!isMobile) return;
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const root = document.documentElement;
-    function apply() {
-      if (!viewport) return;
-      root.style.setProperty("--app-height", `${Math.round(viewport.height)}px`);
-      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
-      // Space the keyboard covers at the bottom of the layout viewport, so
-      // fixed bottom sheets (the footnote card) can sit above it.
-      const inset = Math.max(
-        0,
-        Math.round(window.innerHeight - viewport.height - viewport.offsetTop)
-      );
-      root.style.setProperty("--keyboard-inset", `${inset}px`);
-    }
-    apply();
-    viewport.addEventListener("resize", apply);
-    viewport.addEventListener("scroll", apply);
-    return () => {
-      viewport.removeEventListener("resize", apply);
-      viewport.removeEventListener("scroll", apply);
-      root.style.removeProperty("--app-height");
-      root.style.removeProperty("--keyboard-inset");
-    };
-  }, [isMobile]);
+  useAppFrame(isMobile);
 
   // Ask the browser to exempt this origin from storage eviction — Safari
   // purges script-writable storage (incl. IndexedDB drafts) after ~7 days
@@ -1553,47 +821,6 @@ function AppShellContent({
       // Older browsers without the Storage API.
     }
   }, [previewMode]);
-
-  useEffect(() => {
-    if (previewMode) return;
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    // Coming back from a hidden tab (or the bfcache) always re-reads the
-    // tree. A plain window focus (alt-tab while the tab stayed visible)
-    // re-reads at most every 30s: each one is a full tree request.
-    let wasHidden = false;
-    let lastRecoverAt = Date.now();
-    function scheduleRecover(force = false) {
-      if (document.visibilityState !== "visible") {
-        wasHidden = true;
-        return;
-      }
-      if (!force && !wasHidden && Date.now() - lastRecoverAt < 30_000) return;
-      wasHidden = false;
-      lastRecoverAt = Date.now();
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        void recoverWorkspace();
-      }, 120);
-    }
-    function onWake() {
-      scheduleRecover();
-    }
-
-    function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) scheduleRecover(true);
-    }
-
-    document.addEventListener("visibilitychange", onWake);
-    window.addEventListener("focus", onWake);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onWake);
-      window.removeEventListener("focus", onWake);
-      window.removeEventListener("pageshow", onPageShow);
-    };
-  }, [previewMode, recoverWorkspace]);
 
   useEffect(() => {
     function onMove(e: PointerEvent) {
@@ -1976,7 +1203,7 @@ function AppShellContent({
           { nodeId: id, repo: file.repo, branch: file.branch, path: file.path },
         ],
       });
-      setGithubEpoch((value) => value + 1);
+      github.refresh();
       showSuccessToast(
         `Imported “${title}” from ${file.repo}. Mapped to ${file.path}.`,
         undefined,
@@ -1991,242 +1218,6 @@ function AppShellContent({
     }
     await refreshTree();
     setActiveNodeId(id);
-  }
-
-  async function handleMapToGithub(nodeId: string) {
-    if (previewMode) return;
-    try {
-      const settings = await loadGithubSettings();
-      setGithubMapInitial({
-        nodeId,
-        existing: settings.maps.find((m) => m.nodeId === nodeId) ?? null,
-        defaultRepo: settings.repo,
-        defaultBranch: settings.branch,
-      });
-      setGithubMapOpen(true);
-    } catch (error) {
-      showErrorToast(error, "Could not load GitHub settings.");
-    }
-  }
-
-  async function handleSaveGithubMap(map: GithubSyncMap) {
-    try {
-      const kind = githubMapNodes.find((node) => node.id === map.nodeId)?.kind;
-      const path =
-        kind === "document" ? requireGithubDocumentPath(map.path) : map.path;
-      const settings = await loadGithubSettings();
-      await saveGithubSettings({
-        ...settings,
-        maps: [
-          ...settings.maps.filter((m) => m.nodeId !== map.nodeId),
-          { ...map, path },
-        ],
-      });
-      setGithubEpoch((value) => value + 1);
-    } catch (error) {
-      showErrorToast(error, "Could not save that GitHub mapping.");
-    }
-  }
-
-  async function actuallyPush(scope: "workspace" | { nodeId: string }) {
-    const results = await pushWorkspaceToGithubWithStatus({ scope });
-    showGithubPushToast(results);
-    setGithubEpoch((value) => value + 1);
-  }
-
-  async function handlePushToGithub(
-    scope: "workspace" | { nodeId: string }
-  ) {
-    if (previewMode) return;
-    await flushDocumentRef.current();
-    try {
-      const { issues, remoteAhead } = await inspectGithubPush({ scope });
-      if (remoteAhead.length > 0) {
-        const names = remoteAhead.map((row) => row.path.split("/").pop());
-        const listed =
-          names.length > 3
-            ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
-            : names.join(", ");
-        const push = await dialog.confirm({
-          title: "GitHub has changes you haven’t pulled",
-          message: `${listed} changed on GitHub since BlogIDE last synced. Pushing replaces ${
-            names.length === 1 ? "that file" : "those files"
-          } with your BlogIDE version and drops those edits. Pull first to merge them.`,
-          confirmLabel: "Push anyway",
-          cancelLabel: "Pull first",
-          danger: true,
-        });
-        if (!push) {
-          await handlePullFromGithub(scope);
-          return;
-        }
-      }
-      if (issues.length > 0) {
-        setPushScope(scope);
-        setPushIssues(issues);
-        setPushWarnOpen(true);
-        return;
-      }
-      await actuallyPush(scope);
-    } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
-    }
-  }
-
-  async function handlePushAnyway() {
-    setPushBusy(true);
-    try {
-      setPushWarnOpen(false);
-      await actuallyPush(pushScope);
-    } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  async function handleRemapAndPush(updates: GithubPushRemap[]) {
-    setPushBusy(true);
-    try {
-      const settings = await loadGithubSettings();
-      await saveGithubSettings({
-        ...settings,
-        maps: remapGithubMaps(settings.maps, updates),
-      });
-      setPushWarnOpen(false);
-      await actuallyPush(pushScope);
-    } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  async function handlePullFromGithub(
-    scope: "workspace" | { nodeId: string }
-  ) {
-    if (previewMode) return;
-    await flushDocumentRef.current();
-    setPullError(null);
-    try {
-      const token = loadGithubToken();
-      if (!token) {
-        throw new Error(
-          "Add a GitHub personal access token in Settings. It stays on this device."
-        );
-      }
-      const [settings, tree, bodies] = await Promise.all([
-        loadGithubSettings(),
-        Promise.resolve(nodesRef.current),
-        collectGithubDocumentBodies(nodesRef.current),
-      ]);
-      const plan = await prepareGithubPull({
-        nodes: tree,
-        settings,
-        token,
-        localBodies: bodies,
-        scope,
-        withHistory: true,
-      });
-      const known = new Set(tree.map((node) => node.id));
-      if (plan.files.some((file) => !known.has(file.nodeId))) {
-        throw new Error(
-          "Pull refused to touch an unknown essay. BlogIDE never creates files from GitHub."
-        );
-      }
-      setPullFiles(plan.files);
-      setPullUnmapped(plan.unmapped);
-      setPullOpen(true);
-    } catch (error) {
-      showErrorToast(error, "Could not read from GitHub.", "github-pull");
-    }
-  }
-
-  /** Read-only comparison of one essay with its mapped GitHub file. */
-  async function handleDiffWithGithub(nodeId: string) {
-    if (previewMode) return;
-    if (diffNodeId !== nodeId) setDiffFile(null);
-    setDiffNodeId(nodeId);
-    setDiffError(null);
-    setDiffLoading(true);
-    try {
-      await flushDocumentRef.current();
-      const token = loadGithubToken();
-      if (!token) {
-        throw new Error(
-          "Add a GitHub personal access token in Settings. It stays on this device."
-        );
-      }
-      const [settings, bodies] = await Promise.all([
-        loadGithubSettings(),
-        collectGithubDocumentBodies(nodesRef.current),
-      ]);
-      const plan = await prepareGithubPull({
-        nodes: nodesRef.current,
-        settings,
-        token,
-        localBodies: bodies,
-        scope: { nodeId },
-      });
-      setDiffFile(plan.files.find((file) => file.nodeId === nodeId) ?? null);
-    } catch (error) {
-      setDiffFile(null);
-      setDiffError(
-        error instanceof Error ? error.message : "Could not read from GitHub."
-      );
-    } finally {
-      setDiffLoading(false);
-    }
-  }
-
-  async function handleApplyGithubPull(result: GithubPullApply) {
-    setPullBusy(true);
-    setPullError(null);
-    try {
-      const mappingUpdates = result.files
-        .filter((file) => file.updateMapping)
-        .map((file) => ({
-          nodeId: file.nodeId,
-          path: file.pullPath,
-          repo: file.repo,
-          branch: file.branch,
-        }));
-      if (mappingUpdates.length > 0) {
-        const settings = await loadGithubSettings();
-        await saveGithubSettings({
-          ...settings,
-          maps: remapGithubMaps(settings.maps, mappingUpdates),
-        });
-      }
-      for (const file of result.files) {
-        await applyGithubPullToDocument({
-          nodeId: file.nodeId,
-          markdown: file.markdown,
-          isOpen: file.nodeId === activeNodeId,
-          nodes: nodesRef.current,
-          applyMarkdown: applyMarkdownRef.current,
-        });
-        // GitHub's file is now the last version both sides agreed on.
-        recordGithubSyncBases([
-          {
-            nodeId: file.nodeId,
-            repo: file.repo,
-            branch: file.branch,
-            path: file.pullPath,
-            blobSha: await gitBlobSha(file.remoteMarkdown),
-          },
-        ]);
-      }
-      setPullOpen(false);
-      setGithubEpoch((value) => value + 1);
-      refreshDocTitles(nodesRef.current);
-    } catch (error) {
-      setPullError(
-        error instanceof Error ? error.message : "Could not apply GitHub file."
-      );
-    } finally {
-      setPullBusy(false);
-    }
   }
 
   async function handleNewFolder(parentId: string | null) {
@@ -2622,17 +1613,17 @@ function AppShellContent({
       onSearch={previewMode ? undefined : () => setQuickOpen(true)}
       onExportAll={previewMode ? undefined : () => void exportAll()}
       onImportBackup={previewMode ? undefined : () => void importBackup()}
-      onMapToGithub={previewMode ? undefined : (id) => void handleMapToGithub(id)}
+      onMapToGithub={previewMode ? undefined : (id) => void github.map(id)}
       onPushToGithub={
-        previewMode ? undefined : (id) => void handlePushToGithub({ nodeId: id })
+        previewMode ? undefined : (id) => void github.push({ nodeId: id })
       }
       onPullFromGithub={
-        previewMode ? undefined : (id) => void handlePullFromGithub({ nodeId: id })
+        previewMode ? undefined : (id) => void github.pull({ nodeId: id })
       }
       onDiffWithGithub={
-        previewMode ? undefined : (id) => void handleDiffWithGithub(id)
+        previewMode ? undefined : (id) => void github.compare(id)
       }
-      githubByNode={githubByNode}
+      githubByNode={github.byNode}
       loading={treeLoading || (retryInSec != null && nodes.length === 0)}
       loadingLabel={bootLabel}
       // Hard boot failures use WorkspaceConnectionDialog instead of a red blurb.
@@ -2968,27 +1959,25 @@ function AppShellContent({
                   activeNodeId && isInVault(activeNodeId, nodes)
                 )}
                 githubMapped={Boolean(
-                  activeNodeId && githubByNode.has(activeNodeId)
+                  activeNodeId && github.byNode.has(activeNodeId)
                 )}
                 githubStatus={
                   activeNodeId
-                    ? githubByNode.get(activeNodeId)
+                    ? github.byNode.get(activeNodeId)
                     : undefined
                 }
-                githubSettingsEpoch={githubEpoch}
-                onGithubSettingsChanged={() =>
-                  setGithubEpoch((value) => value + 1)
-                }
+                githubSettingsEpoch={github.epoch}
+                onGithubSettingsChanged={github.refresh}
                 onPullFromGithub={
                   previewMode || !activeNodeId
                     ? undefined
                     : () =>
-                        void handlePullFromGithub({ nodeId: activeNodeId })
+                        void github.pull({ nodeId: activeNodeId })
                 }
                 onDiffWithGithub={
                   previewMode || !activeNodeId
                     ? undefined
-                    : () => void handleDiffWithGithub(activeNodeId)
+                    : () => void github.compare(activeNodeId)
                 }
                 conflict={activeConflict}
                 onReviewConflict={
@@ -3021,7 +2010,7 @@ function AppShellContent({
                 onPushToGithub={
                   previewMode || !activeNodeId
                     ? undefined
-                    : () => void handlePushToGithub({ nodeId: activeNodeId })
+                    : () => void github.push({ nodeId: activeNodeId })
                 }
                 shellDock={
                   !previewMode &&
@@ -3117,19 +2106,19 @@ function AppShellContent({
             previewMode={previewMode}
             onDisplayNameChange={setAccountName}
             onAvatarUrlChange={setAccountAvatarUrl}
-            githubMapNodes={githubMapNodes}
-            githubMapStatuses={githubStatuses}
-            githubSettingsEpoch={githubEpoch}
-            onGithubSettingsChanged={() => setGithubEpoch((value) => value + 1)}
+            githubMapNodes={github.mapNodes}
+            githubMapStatuses={github.statuses}
+            githubSettingsEpoch={github.epoch}
+            onGithubSettingsChanged={github.refresh}
             onPushWorkspace={
               previewMode
                 ? undefined
-                : () => void handlePushToGithub("workspace")
+                : () => void github.push("workspace")
             }
             onPullMapped={
               previewMode
                 ? undefined
-                : () => void handlePullFromGithub("workspace")
+                : () => void github.pull("workspace")
             }
             pushbulletChannels={notesChannels}
             onCreateVault={openCreateVault}
@@ -3169,68 +2158,7 @@ function AppShellContent({
             }}
           />
           <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
-          <GitHubMapDialog
-            open={githubMapOpen}
-            onClose={() => {
-              setGithubMapOpen(false);
-              setGithubMapInitial(null);
-            }}
-            nodes={githubMapNodes}
-            initialNodeId={githubMapInitial?.nodeId}
-            existing={githubMapInitial?.existing}
-            defaultRepo={githubMapInitial?.defaultRepo ?? ""}
-            defaultBranch={githubMapInitial?.defaultBranch ?? "main"}
-            onSave={(map) => {
-              void handleSaveGithubMap(map);
-            }}
-          />
-          <GitHubPullDialog
-            open={pullOpen}
-            files={pullFiles}
-            unmapped={pullUnmapped}
-            busy={pullBusy}
-            error={pullError}
-            onClose={() => {
-              if (!pullBusy) setPullOpen(false);
-            }}
-            onApply={(result) => {
-              void handleApplyGithubPull(result);
-            }}
-          />
-          <GitHubDiffDialog
-            open={diffNodeId != null}
-            file={diffFile}
-            loading={diffLoading}
-            error={diffError}
-            onClose={() => setDiffNodeId(null)}
-            onRefresh={() => {
-              if (diffNodeId) void handleDiffWithGithub(diffNodeId);
-            }}
-            onPush={() => {
-              const id = diffNodeId;
-              setDiffNodeId(null);
-              if (id) void handlePushToGithub({ nodeId: id });
-            }}
-            onPull={() => {
-              const id = diffNodeId;
-              setDiffNodeId(null);
-              if (id) void handlePullFromGithub({ nodeId: id });
-            }}
-          />
-          <GitHubPushWarningDialog
-            open={pushWarnOpen}
-            issues={pushIssues}
-            busy={pushBusy}
-            onClose={() => {
-              if (!pushBusy) setPushWarnOpen(false);
-            }}
-            onPushAnyway={() => {
-              void handlePushAnyway();
-            }}
-            onRemapAndPush={(updates) => {
-              void handleRemapAndPush(updates);
-            }}
-          />
+          {github.dialogs}
           <VaultCreateDialog
             open={createVaultOpen}
             onClose={() => setCreateVaultOpen(false)}
@@ -3296,91 +2224,6 @@ function AppShellContent({
       </DocumentSessionProvider>
     </EditorPrefsProvider>
   );
-}
-
-function CheckCircle({ className }: { className: string }) {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden className={className}>
-      <circle cx="8" cy="8" r="7" fill="currentColor" />
-      <path
-        d="M4.8 8.2l2.2 2.2 4.2-4.6"
-        fill="none"
-        stroke="var(--background)"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/**
- * Sync state at a glance (mobile badge + desktop label suffix):
- * gray check = edits saved locally, cloud push pending;
- * spinner = pushing; accent check = synced; red = error.
- */
-function SyncStateIcon({ status }: { status: SyncStatus }) {
-  if (!status.focusNodeId) return null;
-
-  if (status.error) {
-    return (
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 16 16"
-        aria-hidden
-        className="text-red-600 dark:text-red-400"
-      >
-        <circle cx="8" cy="8" r="7" fill="currentColor" />
-        <path
-          d="M8 4.5v4.2M8 11.4v.2"
-          stroke="var(--background)"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-
-  if (status.syncing) {
-    return (
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 16 16"
-        aria-hidden
-        className="animate-spin text-muted"
-      >
-        <circle
-          cx="8"
-          cy="8"
-          r="6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          opacity="0.25"
-        />
-        <path
-          d="M14 8a6 6 0 0 0-6-6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-
-  // Typing / debounce window: saved locally, cloud copy now stale.
-  if (status.dirty) {
-    return <CheckCircle className="text-muted/70" />;
-  }
-
-  if (status.syncedAt) {
-    return <CheckCircle className="text-accent" />;
-  }
-
-  return null;
 }
 
 function PanelIcon({ side }: { side: "left" | "right" }) {
