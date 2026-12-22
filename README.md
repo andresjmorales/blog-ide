@@ -64,10 +64,12 @@ footnotes for editors that can't take them natively, and checks links and
 images before you publish. Export to `.md`, `.html`, zip or PDF (print); Word and Pandoc PDF
 when [Pandoc](#word-and-pdf-export-pandoc) is available.
 
-**Sharing and comments.** Share a draft with a reader by email, with view
-or comment access. They open a read-only copy and leave
-comments anchored to the text they quote; you see the threads in a rail
-beside your draft and can reply or resolve them.
+**Sharing, comments and suggestions.** Share a draft with a reader by email
+and let them view, comment or suggest. Comments are anchored to the text they
+quote and appear in a rail beside your draft, where you reply or resolve.
+People who can suggest type straight into their copy; you see the change
+struck through and underlined in your draft, and accept or reject it.
+Suggestions change words within a paragraph, not formatting or structure.
 
 **Your files.** Every edit saves to the browser first (IndexedDB) and syncs
 to Supabase, with conflict copies and per-document version history.

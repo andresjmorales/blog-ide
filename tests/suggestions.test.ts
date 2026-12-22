@@ -66,6 +66,14 @@ describe("making a suggestion", () => {
     expect(suggestionFromEdit("a\n\nb", { start: 2, end: 2, insert: "x" })).toBeNull();
   });
 
+  it("leaves shared punctuation out of the change", () => {
+    expect(summarizeSuggestion("“spring.”", "“autumn.”")).toMatchObject({
+      removed: "spring",
+      added: "autumn",
+    });
+    expect(summarizeSuggestion("spring", "spring.")).toMatchObject({ added: "spring." });
+  });
+
   it("describes the change in words", () => {
     expect(summarizeSuggestion("in spring now", "in summer now")).toEqual({
       kind: "replace",

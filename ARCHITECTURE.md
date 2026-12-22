@@ -39,6 +39,16 @@ markdown.
   written into the markdown. Invitees read the essay in a read-only TipTap
   editor built from the shared extension set, so anchors line up with the
   owner's text model.
+- Suggested edits are comment threads with `kind = 'suggestion'`: the anchor
+  quotes the words to change and `suggestion.insert` holds the new ones.
+  In Suggesting mode (`lib/comments/suggestMode.ts`) the invitee's editor
+  accepts typing, keeps at most one local draft against the owner's text,
+  refuses anything but text inside one paragraph in `filterTransaction`, and
+  puts the text back once the draft is saved. Accepting
+  (`lib/comments/acceptSuggestion.ts`) claims the suggestion on the server
+  first, then makes an ordinary edit in the owner's editor. It needs an exact
+  match with matching context, so a changed essay shows "Text changed"
+  instead of editing the wrong words.
 - Row-level security on every user-owned table and object path. Writes that
   carry invariants (document versions, quota counters, tree structure) are
   revoked for direct table access and must go through definer RPCs.
@@ -237,6 +247,7 @@ lib/stripe/           Server Stripe client and env helpers
 supabase/schema.sql   Database bootstrap, RLS, and RPCs
 supabase/migrations/  Timestamped copies for db push workflows
 tests/                Round-trip and focused behavior tests
+e2e/                  Browser tests against a local Postgres and PostgREST
 ```
 
 ## Editor runtime
@@ -272,7 +283,8 @@ A letter in the essay body, not inside a footnote:
 5. **Harper underlines** — map decorations; drop squiggles on the edited word.
    WASM lint is *scheduled* (`harperLint`).
 6. **Comment highlights** (if the essay has threads) — map decorations.
-   Anchor re-resolution is *scheduled* (`commentAnchors`).
+   Suggested insertions are widgets in the same set. Anchor re-resolution
+   is *scheduled* (`commentAnchors`).
 7. **Bible refs** (if enabled) — remap hits; rescan a window of
    `BIBLE_SCAN_RADIUS` (160 characters) on each side of the change, sliced
    out of the edited text node. A reference that only clips that window is

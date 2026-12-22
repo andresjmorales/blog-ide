@@ -26,6 +26,19 @@ npm test
 npm run build
 ```
 
+Browser tests cover what needs a real page and database: sync, sharing and
+suggested edits. They need a local Postgres 15+ they may create a
+`blogide_e2e` database on, and `psql`; PostgREST is downloaded on first run.
+
+```bash
+npx playwright install chromium   # once
+npm run e2e:build                 # a build pointed at the test backend
+E2E_DATABASE_URL=postgres://postgres:password@127.0.0.1:5432 npm run e2e
+```
+
+`e2e:build` overwrites `.next`, so run `npm run build` again before
+`npm start`.
+
 The round-trip guarantee is non-negotiable:
 
 ```text

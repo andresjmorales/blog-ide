@@ -11,7 +11,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e:build": "node e2e/build.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@gracious.tech/bible-references": "^1.2.1",
@@ -39,6 +41,7 @@
     "undici": "^7.30.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/katex": "^0.16.8",
     "@types/node": "^20",

@@ -5012,6 +5012,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 }
 .comment-suggestion {
   line-height: 1.5;
+  margin-bottom: 0.35rem;
   overflow-wrap: anywhere;
 }
 .comment-suggestion .blogide-suggest-del,

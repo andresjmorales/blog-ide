@@ -47,7 +47,23 @@ export function suggestionEdits(quote: string, insert: string): TextEdit[] {
       open.insert += segment.text;
     }
   }
-  return edits;
+  return edits.map((edit) => trimSharedPunctuation(quote, edit));
+}
+
+/** "spring." → "autumn." is a change of word, not of the full stop. */
+function trimSharedPunctuation(quote: string, edit: TextEdit): TextEdit {
+  let { start, end, insert } = edit;
+  const shared = (a: string | undefined, b: string | undefined) =>
+    a !== undefined && a === b && /[^\p{L}\p{N}\s]/u.test(a);
+  while (end > start && shared(quote[end - 1], insert[insert.length - 1])) {
+    end -= 1;
+    insert = insert.slice(0, -1);
+  }
+  while (end > start && shared(quote[start], insert[0])) {
+    start += 1;
+    insert = insert.slice(1);
+  }
+  return { start, end, insert };
 }
 
 export type SuggestionSummary = {
