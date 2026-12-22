@@ -276,6 +276,45 @@ describe("replies with no usable text", () => {
     expect(bodies[1].messages.map((m) => m.role)).toEqual(["user", "user"]);
   });
 
+  it("says when another model answered, and what the reply used", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const usage = {
+          model: "claude-sonnet-5-5",
+          inputTokens: 1330,
+          cachedTokens: 1300,
+          outputTokens: 42,
+        };
+        return new Response(
+          `data: {"text":"Notes."}\n\ndata: ${JSON.stringify({ usage })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } }
+        );
+      })
+    );
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <AiSidebar essayAvailable essayKey="a" getDocumentMarkdown={() => "# A\n"} />
+      )
+    );
+    const critique = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Critique"
+    )!;
+    await act(async () => critique.click());
+    await act(async () => {});
+    expect(host.textContent).toContain(
+      "Sonnet 5.6's safety filter declined this, so Sonnet 5.5 answered."
+    );
+    expect(host.textContent).toContain("1,330 tokens in (1,300 cached) · 42 out");
+  });
+
   it("sends action guidance apart from the essay prompt", async () => {
     localStorage.setItem(
       "blogide.aiKeys",

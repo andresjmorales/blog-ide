@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { applyCleanWhitespace } from "@/lib/editor/applyCleanWhitespace";
@@ -473,6 +473,9 @@ function AiTab({
     truncated: boolean;
   } | null>(null);
   const [states, setStates] = useState<Record<number, SuggestionState>>({});
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
     const refresh = () => setAiReady(Boolean(getActiveProvider(loadAiKeys())));
@@ -492,6 +495,8 @@ function AiTab({
             "\n\n"
           )
         : null;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(kind);
     setResult(null);
     setStates({});
@@ -507,6 +512,7 @@ function AiTab({
       const reply = await chatCompletion({
         system,
         messages: [{ role: "user", content: user }],
+        signal: controller.signal,
         onTruncated: () => {
           truncated = true;
         },
@@ -519,6 +525,7 @@ function AiTab({
         truncated,
       });
     } catch (error) {
+      if (controller.signal.aborted) return;
       showErrorToast(error, "AI copyedit failed.", "ai-copyedit");
     } finally {
       setBusy(null);
@@ -627,6 +634,9 @@ function AiTab({
         >
           {busy === "custom" ? "Checking…" : "Check"}
         </MiniButton>
+        {busy != null && (
+          <MiniButton onClick={() => abortRef.current?.abort()}>Stop</MiniButton>
+        )}
       </form>
 
       {result && (
@@ -726,7 +736,6 @@ function ImportTab({
   onConvertUkDashes: () => void;
 }) {
   const [aiReady, setAiReady] = useState(() => Boolean(getActiveProvider(loadAiKeys())));
-  const [aiBusy, setAiBusy] = useState(false);
   const hasSelection = useSelectionFlag(editor);
 
   useEffect(() => {
@@ -798,21 +807,18 @@ function ImportTab({
               <span className="blogide-copyedit-issue-label">Messy paste overall</span>
               <span className="blogide-copyedit-issue-detail">
                 AI rebuilds footnotes, headings, and block quotes and strips
-                platform chrome (share buttons, &quot;subscribe&quot;). Leaves
-                your prose alone.
+                platform chrome (share buttons, &quot;subscribe&quot;). You
+                review the changes before they&apos;re applied.
                 {!aiReady && " Needs an API key (Settings → Integrations)."}
               </span>
             </div>
             <div className="blogide-copyedit-issue-actions">
               <MiniButton
                 primary
-                disabled={!aiReady || aiBusy}
-                onClick={() => {
-                  setAiBusy(true);
-                  void Promise.resolve(onAiCleanup()).finally(() => setAiBusy(false));
-                }}
+                disabled={!aiReady}
+                onClick={() => void onAiCleanup()}
               >
-                {aiBusy ? "Cleaning…" : "Clean with AI"}
+                Clean with AI…
               </MiniButton>
             </div>
           </li>

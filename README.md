@@ -55,7 +55,8 @@ channels hold quick captures, optionally fed from Pushbullet or ntfy.
 
 **Copyedit.** A formatting check (quotes, dashes, spacing, repeated words)
 with one-click fixes, a dash converter for house style, AI proofread and
-consistency passes you review fix by fix, and repairs for messy pastes.
+consistency passes you review fix by fix, and repairs for messy pastes,
+including an AI cleanup you review as a diff.
 
 **Publishing.** Copy as rich text, Markdown or HTML. The Publish panel walks
 through Substack (native footnotes via a helper, title and subtitle), formats

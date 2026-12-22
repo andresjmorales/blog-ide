@@ -6,6 +6,7 @@ import {
 import {
   defaultModelForProvider,
   resolveModel,
+  type AnthropicEffort,
 } from "@/lib/ai/models";
 
 import type { ChatImagePart } from "@/lib/ai/images";
@@ -37,8 +38,18 @@ export class UnusableReplyError extends Error {
   name = "UnusableReplyError";
 }
 
+/** Who answered and what it used, from the provider's own count. */
+export type ReplyUsage = {
+  model: string;
+  /** All input, cached or not. */
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+};
+
 type ReplyPayload = {
   text?: string;
+  usage?: ReplyUsage;
   error?: string;
   truncated?: boolean;
   refused?: boolean;
@@ -70,6 +81,7 @@ function resolveRequest(input: ChatCompletionInput): {
   provider: AiProvider;
   apiKey: string;
   model: string;
+  effort?: AnthropicEffort;
 } {
   const keys = loadAiKeys();
   const provider = input.provider ?? getActiveProvider(keys);
@@ -84,45 +96,33 @@ function resolveRequest(input: ChatCompletionInput): {
     input.model ??
     (provider === "anthropic" ? keys.anthropicModel : keys.openaiModel);
   const model = resolveModel(provider, preferred);
-  return { provider, apiKey, model };
+  const effort = provider === "anthropic" ? keys.anthropicEffort : undefined;
+  return { provider, apiKey, model, effort };
 }
 
 /**
- * One whole reply. Rejects if it is empty, or if it was cut off and the caller
- * gave no `onTruncated` (a partial essay must never pass for a full one).
+ * One whole reply, streamed so long documents don't hit the lower limit and
+ * timeouts of a single response. Rejects if it is empty, or if it was cut off
+ * and the caller gave no `onTruncated` (a partial essay must never pass for a
+ * full one).
  */
 export async function chatCompletion(
-  input: ChatCompletionInput & { onTruncated?: () => void }
+  input: ChatCompletionInput & {
+    onDelta?: (chunk: string) => void;
+    onTruncated?: () => void;
+  }
 ): Promise<string> {
-  const { provider, apiKey, model } = resolveRequest(input);
-
-  const response = await fetch("/api/ai/chat", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": apiKey,
+  let truncated = false;
+  const text = await chatCompletionStream({
+    ...input,
+    onDelta: input.onDelta ?? (() => {}),
+    onTruncated: () => {
+      truncated = true;
+      input.onTruncated?.();
     },
-    signal: input.signal,
-    body: JSON.stringify({
-      provider,
-      model,
-      messages: input.messages,
-      system: input.system,
-      systemAddon: input.systemAddon,
-    }),
   });
-
-  if (!response.ok) throw await readError(response);
-  const payload = (await response.json()) as ReplyPayload;
-  const truncated = Boolean(payload.truncated);
-  const text = requireText(payload.text ?? "", truncated);
-  if (truncated) {
-    if (!input.onTruncated) {
-      throw new UnusableReplyError(
-        "The reply hit the length limit and was cut off, so nothing was changed."
-      );
-    }
-    input.onTruncated();
+  if (truncated && !input.onTruncated) {
+    throw new UnusableReplyError("The reply hit the length limit and was cut off.");
   }
   return text;
 }
@@ -136,9 +136,11 @@ export async function chatCompletionStream(
     onDelta: (chunk: string) => void;
     /** The provider stopped at the output-length limit. */
     onTruncated?: () => void;
+    /** Reported once the reply is done (Anthropic only). */
+    onUsage?: (usage: ReplyUsage) => void;
   }
 ): Promise<string> {
-  const { provider, apiKey, model } = resolveRequest(input);
+  const { provider, apiKey, model, effort } = resolveRequest(input);
 
   const response = await fetch("/api/ai/chat", {
     method: "POST",
@@ -154,6 +156,7 @@ export async function chatCompletionStream(
       messages: input.messages,
       system: input.system,
       systemAddon: input.systemAddon,
+      effort,
       stream: true,
     }),
   });
@@ -201,6 +204,7 @@ export async function chatCompletionStream(
           truncated = true;
           input.onTruncated?.();
         }
+        if (parsed.usage) input.onUsage?.(parsed.usage);
         if (parsed.text) {
           full += parsed.text;
           input.onDelta(parsed.text);

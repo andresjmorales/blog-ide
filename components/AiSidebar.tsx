@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
-import { EditorOverflowMenu } from "@/components/EditorOverflowMenu";
+import { EditorOverflowMenu, type OverflowItem } from "@/components/EditorOverflowMenu";
 import {
   AI_ACTIONS,
   actionSystemAddon,
@@ -26,6 +26,7 @@ import {
   unwrapMarkdownReply,
   type ChatContentPart,
   type ChatMessage,
+  type ReplyUsage,
 } from "@/lib/ai/client";
 import { loadStoredChats, saveStoredChats } from "@/lib/ai/chatStore";
 import { essayImageParts } from "@/lib/ai/images";
@@ -36,7 +37,13 @@ import {
   maskKey,
   type AiKeys,
 } from "@/lib/ai/keys";
-import { modelsForProvider, resolveModel } from "@/lib/ai/models";
+import {
+  EFFORT_CHOICES,
+  modelLabel,
+  modelsForProvider,
+  resolveModel,
+  type AnthropicEffort,
+} from "@/lib/ai/models";
 import type { AiSelection } from "@/lib/ai/selection";
 import { countWords, formatWordCount } from "@/lib/editor/documentStats";
 import { reviewDiff, wordDiff } from "@/lib/markdown/wordDiff";
@@ -58,6 +65,8 @@ type Message = {
   imageCount?: number;
   /** Short status under a reply (cut off, images dropped, …). */
   notice?: string;
+  /** Model and tokens behind this reply (Anthropic only). */
+  usage?: ReplyUsage;
   /** Per patch-block state, keyed by block index. */
   patchStatus?: Record<number, PatchStatus>;
   /** Essay footnotes the model saw, so chat can show notes it only cites. */
@@ -313,6 +322,10 @@ export function AiSidebar({
     setKeys(saveAiKeys(patch));
   }
 
+  function setEffort(effort: AnthropicEffort | undefined) {
+    setKeys(saveAiKeys({ anthropicEffort: effort }));
+  }
+
   function updateMessage(id: string, patch: (m: Message) => Partial<Message>) {
     setMessages((current) =>
       current.map((m) => (m.id === id ? { ...m, ...patch(m) } : m))
@@ -468,6 +481,15 @@ export function AiSidebar({
         },
         onTruncated: () => {
           notices.push("Reply hit the length limit and was cut off.");
+        },
+        onUsage: (usage) => {
+          updateMessage(assistantId, () => ({ usage }));
+          // Anthropic can hand a declined request to another model.
+          if (modelId && !usage.model.startsWith(modelId)) {
+            notices.push(
+              `${modelLabel(modelId)}'s safety filter declined this, so ${modelLabel(usage.model)} answered.`
+            );
+          }
         },
       });
 
@@ -790,7 +812,7 @@ export function AiSidebar({
     );
   }
 
-  const settingsItems = [
+  const settingsItems: OverflowItem[] = [
     {
       id: "key",
       label: keyHint,
@@ -802,6 +824,31 @@ export function AiSidebar({
       label: "API keys…",
       onSelect: () => onOpenSettings?.(),
     },
+    ...(provider === "anthropic"
+      ? [
+          {
+            kind: "submenu" as const,
+            id: "effort",
+            label: "Thinking",
+            items: [
+              {
+                id: "effort-auto",
+                label: "Model default",
+                checked: keys.anthropicEffort === undefined,
+                disabled: busy,
+                onSelect: () => setEffort(undefined),
+              },
+              ...EFFORT_CHOICES.map((choice) => ({
+                id: `effort-${choice.id}`,
+                label: choice.label,
+                checked: keys.anthropicEffort === choice.id,
+                disabled: busy,
+                onSelect: () => setEffort(choice.id),
+              })),
+            ],
+          },
+        ]
+      : []),
     ...(messages.length > 0
       ? [
           {
@@ -850,7 +897,7 @@ export function AiSidebar({
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
         <button
           type="button"
-          className={chipClass}
+          className={`${chipClass} shrink-0`}
           disabled={busy || messages.length === 0}
           onClick={clearChat}
           title="Start a new conversation"
@@ -944,6 +991,7 @@ export function AiSidebar({
                   {message.notice}
                 </p>
               )}
+              {message.usage && !isStreaming && <UsageLine usage={message.usage} />}
               {message.role === "assistant" && message.content && !isStreaming && (
                 <AssistantFooter
                   message={message}
@@ -1124,6 +1172,20 @@ function ThinkingDots() {
       <span />
       <span />
     </span>
+  );
+}
+
+function UsageLine({ usage }: { usage: ReplyUsage }) {
+  const count = (n: number) => n.toLocaleString("en-US");
+  return (
+    <p
+      className="mt-1.5 text-[0.65rem] text-muted"
+      title="Tokens billed to your API key for this reply. Cached input costs much less; output includes thinking."
+    >
+      {modelLabel(usage.model)} · {count(usage.inputTokens)} tokens in
+      {usage.cachedTokens > 0 && ` (${count(usage.cachedTokens)} cached)`} ·{" "}
+      {count(usage.outputTokens)} out
+    </p>
   );
 }
 

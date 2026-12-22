@@ -25,6 +25,17 @@ type Sent = {
 let sent: Sent[] = [];
 let upstream: () => Response;
 
+/** Calls the route directly without streaming, as nothing in the app does now. */
+async function postWhole() {
+  return POST(
+    new Request("http://localhost/api/ai/chat", {
+      method: "POST",
+      headers: { "x-api-key": "sk-ant-test" },
+      body: JSON.stringify({ provider: "anthropic", messages }),
+    })
+  );
+}
+
 /** Browser → our route → fake provider, all through the real code. */
 beforeEach(() => {
   sent = [];
@@ -66,11 +77,11 @@ const messages = [{ role: "user" as const, content: "hi" }];
 
 describe("Anthropic requests", () => {
   it.each(ANTHROPIC_MODELS)("sends $id with its own settings", async (model) => {
-    upstream = json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" });
+    upstream = sse(textDelta("ok"), stop("end_turn"));
     await chatCompletion({ messages, model: model.id });
     const { body, headers } = sent[0];
     expect(body.model).toBe(model.id);
-    expect(body.max_tokens).toBe(16000);
+    expect(body.max_tokens).toBe(64000);
     expect(body.output_config).toEqual({ effort: model.effort });
     expect(body.fallbacks).toBe(model.refusalFallback ? "default" : undefined);
     expect(headers["anthropic-beta"]).toBe(
@@ -83,7 +94,24 @@ describe("Anthropic requests", () => {
     expect(haiku.map((m) => m.refusalFallback)).toEqual([false]);
   });
 
-  it("streams with more room and caches only the essay prompt", async () => {
+  it("uses the saved thinking level instead of the model's own", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test", anthropicEffort: "low" })
+    );
+    upstream = sse(textDelta("ok"), stop("end_turn"));
+    await chatCompletion({ messages, model: "claude-fable-5-2" });
+    expect(sent[0].body.output_config).toEqual({ effort: "low" });
+
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test", anthropicEffort: "bogus" })
+    );
+    await chatCompletion({ messages, model: "claude-fable-5-2" });
+    expect(sent[1].body.output_config).toEqual({ effort: "high" });
+  });
+
+  it("streams and caches only the essay prompt", async () => {
     upstream = sse(
       { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "" } },
       textDelta("Hel"),
@@ -105,10 +133,65 @@ describe("Anthropic requests", () => {
   });
 });
 
+describe("reply usage", () => {
+  const start = (model: string) => ({
+    type: "message_start",
+    message: {
+      model,
+      usage: {
+        input_tokens: 10,
+        cache_creation_input_tokens: 20,
+        cache_read_input_tokens: 300,
+        output_tokens: 1,
+      },
+    },
+  });
+
+  it("totals input and reports who answered", async () => {
+    upstream = sse(
+      start("claude-sonnet-5-6"),
+      textDelta("ok"),
+      { ...stop("end_turn"), usage: { output_tokens: 42 } },
+      { type: "message_stop" }
+    );
+    const onUsage = vi.fn();
+    await chatCompletionStream({ messages, onDelta: () => {}, onUsage });
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+      model: "claude-sonnet-5-6",
+      inputTokens: 330,
+      cachedTokens: 300,
+      outputTokens: 42,
+    });
+  });
+
+  it("names the model that took over partway", async () => {
+    upstream = sse(
+      start("claude-sonnet-5-6"),
+      textDelta("Half, "),
+      {
+        type: "content_block_start",
+        content_block: {
+          type: "fallback",
+          from: { model: "claude-sonnet-5-6" },
+          to: { model: "claude-sonnet-5-5" },
+        },
+      },
+      textDelta("then the rest."),
+      stop("end_turn"),
+      { type: "message_stop" }
+    );
+    const onUsage = vi.fn();
+    const reply = await chatCompletionStream({ messages, onDelta: () => {}, onUsage });
+    expect(reply).toBe("Half, then the rest.");
+    expect(onUsage.mock.calls[0][0].model).toBe("claude-sonnet-5-5");
+  });
+});
+
 describe("OpenAI requests", () => {
   it("joins the action guidance to the system prompt", async () => {
     localStorage.setItem("blogide.aiKeys", JSON.stringify({ openai: "sk-test" }));
-    upstream = json({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] });
+    upstream = () =>
+      new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
     await chatCompletion({ messages, system: "ESSAY", systemAddon: "ACTION" });
     expect(sent[0].body.messages[0]).toEqual({
       role: "system",
@@ -120,10 +203,18 @@ describe("OpenAI requests", () => {
 
 describe("replies that must not pass for a result", () => {
   it("rejects a refusal", async () => {
-    upstream = json({ content: [], stop_reason: "refusal" });
+    upstream = sse(stop("refusal"));
     const reply = chatCompletion({ messages });
     await expect(reply).rejects.toBeInstanceOf(UnusableReplyError);
     await expect(reply).rejects.toThrow(/declined/);
+  });
+
+  it("reports a refusal without streaming too", async () => {
+    upstream = json({ content: [], stop_reason: "refusal" });
+    const response = await postWhole();
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ refused: true });
+    expect(sent[0].body.max_tokens).toBe(16000);
   });
 
   it("rejects a refusal partway through a stream", async () => {
@@ -134,7 +225,7 @@ describe("replies that must not pass for a result", () => {
   });
 
   it("rejects empty replies", async () => {
-    upstream = json({ content: [], stop_reason: "end_turn" });
+    upstream = sse(stop("end_turn"));
     await expect(chatCompletion({ messages })).rejects.toThrow(/empty reply/);
     upstream = sse(stop("max_tokens"));
     await expect(
@@ -143,10 +234,7 @@ describe("replies that must not pass for a result", () => {
   });
 
   it("rejects a cut-off reply unless the caller handles it", async () => {
-    upstream = json({
-      content: [{ type: "text", text: "Half an essay" }],
-      stop_reason: "max_tokens",
-    });
+    upstream = sse(textDelta("Half an essay"), stop("max_tokens"));
     await expect(chatCompletion({ messages })).rejects.toThrow(/cut off/);
     const onTruncated = vi.fn();
     await expect(chatCompletion({ messages, onTruncated })).resolves.toBe("Half an essay");

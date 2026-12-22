@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/supabase/requireUser";
 import {
   ANTHROPIC_MODELS,
   defaultModelForProvider,
+  EFFORT_CHOICES,
   resolveModel,
 } from "@/lib/ai/models";
 import type { AiProvider } from "@/lib/ai/keys";
@@ -114,6 +115,8 @@ function anthropicSystem(body: Body) {
 
 function anthropicRequest(apiKey: string, body: Body, model: string): RequestInit {
   const option = ANTHROPIC_MODELS.find((m) => m.id === model) ?? ANTHROPIC_MODELS[0];
+  const effort =
+    EFFORT_CHOICES.find((choice) => choice.id === body.effort)?.id ?? option.effort;
   const headers: Record<string, string> = {
     "content-type": "application/json",
     "x-api-key": apiKey,
@@ -128,7 +131,7 @@ function anthropicRequest(apiKey: string, body: Body, model: string): RequestIni
     body: JSON.stringify({
       model: option.id,
       max_tokens: body.stream ? MAX_STREAM_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS,
-      output_config: { effort: option.effort },
+      output_config: { effort },
       ...(option.refusalFallback ? { fallbacks: "default" } : {}),
       system: anthropicSystem(body),
       messages: anthropicMessages(body),
@@ -176,6 +179,8 @@ type Body = {
   systemAddon?: string;
   /** Optional model id; validated against the allowlist in lib/ai/models.ts. */
   model?: string;
+  /** Optional Claude thinking level; anything unknown uses the model's own. */
+  effort?: string;
   /** When true, respond with text/event-stream deltas. */
   stream?: boolean;
 };
@@ -250,6 +255,13 @@ function encodeSseDone(): Uint8Array {
   return new TextEncoder().encode("data: [DONE]\n\n");
 }
 
+type AnthropicUsage = {
+  input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  output_tokens?: number | null;
+};
+
 async function chatAnthropic(apiKey: string, body: Body, model: string) {
   const response = await fetch(
     "https://api.anthropic.com/v1/messages",
@@ -305,6 +317,14 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
       const reader = upstream.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let servedBy = model;
+      const usage: AnthropicUsage = {};
+      // Counts are cumulative; later events may repeat only some of them.
+      const addUsage = (next?: AnthropicUsage) => {
+        for (const [key, value] of Object.entries(next ?? {})) {
+          if (typeof value === "number") usage[key as keyof AnthropicUsage] = value;
+        }
+      };
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -320,9 +340,38 @@ async function streamAnthropic(apiKey: string, body: Body, model: string) {
             try {
               const event = JSON.parse(data) as {
                 type?: string;
+                message?: { model?: string; usage?: AnthropicUsage };
+                content_block?: { type?: string; to?: { model?: string } };
+                usage?: AnthropicUsage;
                 delta?: { type?: string; text?: string; stop_reason?: string };
                 error?: { message?: string };
               };
+              if (event.type === "message_start") {
+                servedBy = event.message?.model ?? servedBy;
+                addUsage(event.message?.usage);
+              }
+              // Another model took over partway through a declined reply.
+              if (event.content_block?.type === "fallback") {
+                servedBy = event.content_block.to?.model ?? servedBy;
+              }
+              if (event.type === "message_delta") addUsage(event.usage);
+              if (event.type === "message_stop") {
+                const cached = usage.cache_read_input_tokens ?? 0;
+                controller.enqueue(
+                  encodeSse({
+                    usage: {
+                      model: servedBy,
+                      inputTokens:
+                        (usage.input_tokens ?? 0) +
+                        (usage.cache_creation_input_tokens ?? 0) +
+                        cached,
+                      cachedTokens: cached,
+                      outputTokens: usage.output_tokens ?? 0,
+                    },
+                  })
+                );
+                continue;
+              }
               if (
                 event.type === "message_delta" &&
                 event.delta?.stop_reason === "refusal"

@@ -8,7 +8,14 @@ export type AiModelOption = {
 };
 
 /** How much a Claude model thinks before replying (`output_config.effort`). */
-export type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type AnthropicEffort = "low" | "medium" | "high";
+
+/** Levels offered in the assistant's menu; unset keeps each model's own. */
+export const EFFORT_CHOICES: Array<{ id: AnthropicEffort; label: string }> = [
+  { id: "low", label: "Low (faster, cheaper)" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High (slower, more careful)" },
+];
 
 export type AnthropicModelOption = AiModelOption & {
   /** Sent on every request: API defaults differ between models. */
@@ -48,7 +55,7 @@ export const ANTHROPIC_MODELS: AnthropicModelOption[] = [
     // Kept beside 5.6, which rejects accounts with zero data retention.
     id: "claude-opus-5-5",
     label: "Opus 5.5",
-    hint: "Works with zero data retention",
+    hint: "Zero data retention",
     effort: "medium",
     refusalFallback: true,
   },
@@ -112,6 +119,16 @@ export function modelsForProvider(provider: AiProvider): AiModelOption[] {
 
 export function defaultModelForProvider(provider: AiProvider): string {
   return modelsForProvider(provider)[0].id;
+}
+
+export function modelLabel(id: string): string {
+  const listed = [...ANTHROPIC_MODELS, ...OPENAI_MODELS].find((m) => m.id === id);
+  if (listed) return listed.label;
+  // Anthropic can answer with a model that isn't offered here.
+  const claude = /^claude-([a-z]+)-(\d)(?:-(\d))?(?:-\d{8})?$/.exec(id);
+  if (!claude) return id;
+  const [, name, major, minor] = claude;
+  return `${name[0].toUpperCase()}${name.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
 }
 
 /** Removed ids → their successor, so a saved pick moves up a version instead of resetting. */
