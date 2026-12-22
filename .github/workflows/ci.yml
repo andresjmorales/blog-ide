@@ -90,10 +90,12 @@ jobs:
 
       # Pinned: CLI majors change defaults (3.0 made `db push` target the
       # local database), so bump this deliberately rather than via `latest`.
-      - uses: supabase/setup-cli@v1
+      # setup-cli v3 installs from npm; older majors download from GitHub
+      # releases and can fail on its rate limits.
+      - uses: supabase/setup-cli@v3
         if: steps.secrets.outputs.configured == 'true'
         with:
-          version: 3.0.0
+          version: 3.7.0
 
       - name: Link project and push migrations
         if: steps.secrets.outputs.configured == 'true'

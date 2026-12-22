@@ -2,9 +2,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafePublicUrl,
   isPrivateIp,
+  publicOnlyLookup,
   readBodyCapped,
   safePublicFetch,
 } from "@/lib/preview/ssrf";
+
+vi.mock("undici", async (original) => ({
+  ...(await original<typeof import("undici")>()),
+  fetch: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
+const dnsAnswers = vi.hoisted(() => ({ current: [] as { address: string; family: number }[] }));
+vi.mock("node:dns", async (original) => {
+  const actual = await original<typeof import("node:dns")>();
+  const lookup = (
+    _host: string,
+    _options: unknown,
+    callback: (error: Error | null, addresses: unknown) => void
+  ) => callback(null, dnsAnswers.current);
+  return { ...actual, default: { ...actual, lookup }, lookup };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -93,6 +110,32 @@ describe("safePublicFetch", () => {
       "https://93.184.216.34/b",
       expect.objectContaining({ redirect: "manual" })
     );
+  });
+});
+
+describe("publicOnlyLookup", () => {
+  const lookupOnce = (options: { all?: boolean }) =>
+    new Promise<unknown>((resolve, reject) =>
+      publicOnlyLookup("rebind.example", options, (error, address) =>
+        error ? reject(error) : resolve(address)
+      )
+    );
+
+  it("refuses a host whose address turned private after the first check", async () => {
+    dnsAnswers.current = [{ address: "169.254.169.254", family: 4 }];
+    await expect(lookupOnce({})).rejects.toThrow(/private address/);
+    // One bad address among good ones is enough: the socket may pick it.
+    dnsAnswers.current = [
+      { address: "93.184.216.34", family: 4 },
+      { address: "127.0.0.1", family: 4 },
+    ];
+    await expect(lookupOnce({ all: true })).rejects.toThrow(/private address/);
+  });
+
+  it("answers in the shape the socket asked for", async () => {
+    dnsAnswers.current = [{ address: "93.184.216.34", family: 4 }];
+    await expect(lookupOnce({})).resolves.toBe("93.184.216.34");
+    await expect(lookupOnce({ all: true })).resolves.toEqual(dnsAnswers.current);
   });
 });
 

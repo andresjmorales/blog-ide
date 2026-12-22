@@ -35,7 +35,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "server-only": "^0.0.1",
-    "stripe": "^22.3.2"
+    "stripe": "^22.3.2",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -44,7 +45,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.4.5",
     "fake-indexeddb": "^6.2.5",
     "happy-dom": "^21.0.4",
     "kill-port": "^2.0.1",

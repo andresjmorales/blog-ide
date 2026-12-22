@@ -47,6 +47,16 @@ export async function GET(request: Request) {
         },
       });
 
+      // An error or "checking your browser" page has a title too; caching it
+      // would label the link with it for a day.
+      if (!response.ok) {
+        response.body?.cancel().catch(() => {});
+        return NextResponse.json(
+          { error: `The site answered ${response.status}` },
+          { status: 502 }
+        );
+      }
+
       const type = response.headers.get("content-type") || "";
       if (!type.includes("text/html") && !type.includes("application/xhtml")) {
         response.body?.cancel().catch(() => {});

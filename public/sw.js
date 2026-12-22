@@ -37,6 +37,30 @@ function bypassesWorker(pathname) {
   );
 }
 
+/** Build files the current app shell doesn't mention, kept for lazy chunks. */
+const MAX_STATIC_ENTRIES = 150;
+
+/**
+ * Each deploy adds newly named files under /_next/static, and nothing ever
+ * asks for the old ones again. Drop the oldest (cache keys come back in
+ * insertion order), but keep every file the cached editor page loads, or it
+ * would no longer open offline.
+ */
+async function pruneStatic() {
+  const cache = await caches.open(CACHE_NAME);
+  const files = (await cache.keys()).filter((entry) =>
+    new URL(entry.url).pathname.startsWith("/_next/static/")
+  );
+  if (files.length <= MAX_STATIC_ENTRIES) return;
+  const shell = await cache.match("/editor");
+  const html = shell ? await shell.text() : "";
+  const unused = files.filter(
+    (entry) => !html.includes(new URL(entry.url).pathname)
+  );
+  const excess = files.length - MAX_STATIC_ENTRIES;
+  await Promise.all(unused.slice(0, excess).map((entry) => cache.delete(entry)));
+}
+
 /**
  * Safari (and Chrome) refuse a navigation answered with a response that
  * already followed a redirect ("Response served by service worker has
@@ -106,7 +130,13 @@ self.addEventListener("fetch", (event) => {
           // replace the good offline copy of the app shell.
           if (response.ok && !response.redirected) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, copy))
+                .then(pruneStatic)
+                .catch(() => {})
+            );
           }
           return forNavigation(response);
         })

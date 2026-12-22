@@ -276,3 +276,48 @@ describe("replies that must not pass for a result", () => {
     expect(onTruncated).toHaveBeenCalledOnce();
   });
 });
+
+describe("stopping a reply", () => {
+  it.each(["anthropic", "openai"])("stops %s too, so it stops billing", async (provider) => {
+    let chunks = 0;
+    const cancelled = vi.fn();
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      signal = init.signal;
+      return new Response(
+        new ReadableStream({
+          async pull(controller) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            chunks += 1;
+            const event =
+              provider === "anthropic"
+                ? textDelta("word ")
+                : { choices: [{ delta: { content: "word " } }] };
+            controller.enqueue(
+              new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`)
+            );
+          },
+          cancel: cancelled,
+        })
+      );
+    });
+    const abort = new AbortController();
+    const response = await POST(
+      new Request("http://localhost/api/ai/chat", {
+        method: "POST",
+        headers: { "x-api-key": "k" },
+        signal: abort.signal,
+        body: JSON.stringify({ provider, messages, stream: true }),
+      })
+    );
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    const atStop = chunks;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(chunks).toBeLessThanOrEqual(atStop + 1);
+    abort.abort();
+    expect(signal?.aborted).toBe(true);
+  });
+});
