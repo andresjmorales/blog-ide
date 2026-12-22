@@ -37,6 +37,11 @@ export function githubErrorCopy(error: unknown): string {
     return error.message;
   }
   if (error instanceof Error) return error.message;
+  // Supabase errors are plain objects: the essays couldn't be read.
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && message) {
+    return `Could not read your essays from the cloud (${message}).`;
+  }
   return "GitHub request failed.";
 }
 

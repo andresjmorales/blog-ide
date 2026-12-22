@@ -43,16 +43,23 @@ export function rpc(account: Account, name: string, args: Record<string, unknown
   return api(`/rest/v1/rpc/${name}`, args, account.token);
 }
 
+/** Only the call that seeds a workspace names its essays folder. */
+const essayFolders = new Map<string, string>();
+
+/** A new document in the account's essays folder. */
 export async function createEssay(
   account: Account,
   name: string,
   markdown: string
 ): Promise<string> {
-  const ids = await rpc(account, "ensure_default_workspace");
+  if (!essayFolders.has(account.id)) {
+    const ids = await rpc(account, "ensure_default_workspace");
+    essayFolders.set(account.id, ids.essaysId);
+  }
   return rpc(account, "create_workspace_node", {
     p_kind: "document",
     p_name: name,
-    p_parent_id: ids.essaysId,
+    p_parent_id: essayFolders.get(account.id),
     p_markdown: markdown,
     p_url: null,
   });

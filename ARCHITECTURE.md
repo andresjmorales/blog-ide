@@ -238,6 +238,7 @@ lib/supabase/         Browser, server, and service-role clients
 lib/pins/             Floating pin / pop-out session store
 lib/preview/          Publication HTML, SSRF helpers, OG helpers, reader extracts
 lib/vault/            Optional E2EE vault (WebCrypto, session, move/reconcile)
+components/shell/     AppShell's hooks (tree loading, GitHub, phone surfaces) and Notes
 lib/github/           One-way GitHub backup (PAT, maps, Git Data push)
 lib/zotero/           Zotero Web API client (search + optional write) and device-local key
 lib/citations/        BibTeX format, Library Cite helpers, clipboard copy
