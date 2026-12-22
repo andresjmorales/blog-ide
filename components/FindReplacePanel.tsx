@@ -51,6 +51,8 @@ type Props = {
   onClose: () => void;
   /** Selection captured when Find was opened (survives focus loss). */
   initialStickyRange: DocRange | null;
+  /** Search for this at once (opened from a search across essays). */
+  initialQuery?: string;
   /** Incremented on each Ctrl+F / Find click to refocus the find field. */
   focusNonce?: number;
 };
@@ -121,10 +123,11 @@ export function FindReplacePanel({
   editor,
   onClose,
   initialStickyRange,
+  initialQuery,
   focusNonce = 0,
 }: Props) {
-  const [query, setQuery] = useState(() =>
-    seedQueryFromSticky(editor, initialStickyRange)
+  const [query, setQuery] = useState(
+    () => initialQuery ?? seedQueryFromSticky(editor, initialStickyRange)
   );
   const [replacement, setReplacement] = useState("");
   const [regex, setRegex] = useState(false);

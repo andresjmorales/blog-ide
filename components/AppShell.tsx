@@ -257,6 +257,8 @@ import {
 } from "@/lib/panels/layout";
 import { OPEN_LIBRARY_CITE_EVENT } from "@/lib/citations/openLibraryCite";
 import { notifyActiveSiteUrl, setAccountSiteUrl } from "@/lib/siteRelative";
+import { QuickOpen } from "@/components/QuickOpen";
+import { requestEssayFind } from "@/lib/editor/essayFindRequest";
 import { OwnerCommentsPanel } from "@/components/comments/OwnerComments";
 import {
   COMMENTS_PANEL_EVENT,
@@ -601,6 +603,19 @@ function AppShellContent({
     accountName.trim() ||
     displayName?.trim() ||
     (previewMode ? "Preview" : userEmail.split("@")[0] || "Account");
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Ctrl/Cmd+P, as in other editors. Printing stays in the Publish menu.
+  useEffect(() => {
+    if (previewMode) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "p") return;
+      event.preventDefault();
+      setQuickOpen((open) => !open);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [previewMode]);
   const activeNode = nodes.find((n) => n.id === activeNodeId) ?? null;
   const activeConflict = useMemo(
     () => (activeNode ? classifyConflict(activeNode) : null),
@@ -2600,6 +2615,7 @@ function AppShellContent({
       onSetColor={handleSetColor}
       onDeleteForever={handleDeleteForever}
       onReviewConflict={handleReviewConflict}
+      onSearch={previewMode ? undefined : () => setQuickOpen(true)}
       onExportAll={previewMode ? undefined : () => void exportAll()}
       onImportBackup={previewMode ? undefined : () => void importBackup()}
       onMapToGithub={previewMode ? undefined : (id) => void handleMapToGithub(id)}
@@ -3116,6 +3132,20 @@ function AppShellContent({
             onUnlockVault={() => void handleUnlockVault()}
             onLockVault={() => void handleLockVault()}
           />
+          {quickOpen && (
+            <QuickOpen
+              nodes={nodes}
+              docTitles={docTitles}
+              vaultNames={vaultNames}
+              vaultUnlocked={vaultUnlocked}
+              onClose={() => setQuickOpen(false)}
+              onOpen={(nodeId, find) => {
+                if (find) requestEssayFind(nodeId, find);
+                setActiveNodeId(nodeId);
+                if (isMobile) switchMobileSurface("editor");
+              }}
+            />
+          )}
           <WorkspaceConnectionDialog
             open={connectionBlocked}
             kind={treeErrorKind}

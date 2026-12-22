@@ -71,7 +71,8 @@ People who can suggest type straight into their copy; you see the change
 struck through and underlined in your draft, and accept or reject it.
 Suggestions change words within a paragraph, not formatting or structure.
 
-**Your files.** Every edit saves to the browser first (IndexedDB) and syncs
+**Your files.** Ctrl+P (⌘P) jumps to an essay by name or searches the text of
+all of them. Every edit saves to the browser first (IndexedDB) and syncs
 to Supabase, with conflict copies and per-document version history.
 GitHub backup maps folders or essays to paths in a repo you choose and
 pushes them as plain Markdown, and an optional vault folder encrypts essays

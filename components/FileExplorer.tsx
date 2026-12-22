@@ -5,7 +5,8 @@ import {
   ExplorerContextMenu,
   type ContextMenuItem,
 } from "@/components/ExplorerContextMenu";
-import { GithubMark, LockIcon, TreeCaret } from "@/components/icons";
+import { formatShortcut, useIsMac } from "@/lib/editor/formatShortcuts";
+import { GithubMark, LockIcon, SearchIcon, TreeCaret } from "@/components/icons";
 import { githubActionMenuItems } from "@/lib/github/menu";
 import { NODE_COLOR_PALETTE } from "@/lib/workspace/nodeColors";
 import {
@@ -57,6 +58,8 @@ type Props = {
   onReviewConflict?: (copyId: string) => void;
   /** Download every essay (Trash excluded) as a .zip. */
   onExportAll?: () => void;
+  /** Search across every essay. */
+  onSearch?: () => void;
   /** Restore essays from an "Export all" .zip without overwriting any. */
   onImportBackup?: () => void;
   onMapToGithub?: (nodeId: string) => void;
@@ -148,6 +151,7 @@ export function FileExplorer({
   onDeleteForever,
   onReviewConflict,
   onExportAll,
+  onSearch,
   onImportBackup,
   onMapToGithub,
   onPushToGithub,
@@ -166,6 +170,7 @@ export function FileExplorer({
   onMoveOutOfVault,
   accountEmail,
 }: Props) {
+  const mac = useIsMac();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [fold] = useState(() =>
     accountEmail ? loadExplorerFold(accountEmail) : DEFAULT_EXPLORER_FOLD
@@ -506,6 +511,17 @@ export function FileExplorer({
           >
             <FolderPlusIcon />
           </button>
+          {onSearch && (
+            <button
+              type="button"
+              title={`Search all essays (${formatShortcut("Mod-p", mac)})`}
+              aria-label="Search all essays"
+              className="explorer-toolbar-btn"
+              onClick={onSearch}
+            >
+              <SearchIcon />
+            </button>
+          )}
           {onImportBackup && (
             <button
               type="button"

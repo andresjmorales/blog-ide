@@ -2362,6 +2362,7 @@ export function DocumentWorkspace({
         onOutlineOpenChange={setOutlineOpen}
         inVault={inVault}
         commentNodeId={commentNodeId}
+        nodeId={nodeId}
       />
       <EssaySettingsPanel
         open={essaySettingsOpen}

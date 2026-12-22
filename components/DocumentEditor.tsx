@@ -68,6 +68,7 @@ import {
 } from "@/lib/editor/normalizePastedWhitespace";
 import { sliceFromPoetryPlainText } from "@/lib/editor/poetry";
 import { TableControls } from "@/components/TableControls";
+import { subscribeEssayFind, takeEssayFind } from "@/lib/editor/essayFindRequest";
 import { CommentHighlights } from "@/lib/comments/highlights";
 import { setActiveThread, useCommentSessionValue } from "@/lib/comments/store";
 import { useCommentHighlights } from "@/lib/comments/useCommentHighlights";
@@ -111,6 +112,8 @@ type Props = {
   inVault?: boolean;
   /** Essay whose comment threads may paint here (owner view). */
   commentNodeId?: string | null;
+  /** This essay's id, so search can open it at a match. */
+  nodeId?: string | null;
   /** Controlled outline rail (split mode snapshots / restores this). */
   outlineOpen?: boolean;
   onOutlineOpenChange?: (open: boolean) => void;
@@ -175,6 +178,7 @@ export function DocumentEditor({
   onOutlineOpenChange,
   inVault = false,
   commentNodeId = null,
+  nodeId = null,
 }: Props) {
   const { prefs, updatePrefs } = useEditorPrefs();
   const dialog = useAppDialog();
@@ -195,6 +199,8 @@ export function DocumentEditor({
   const pageRef = useRef<HTMLDivElement | null>(null);
   /** Bumped on every Ctrl+F / Find click so an already-open panel refocuses. */
   const [findFocusNonce, setFindFocusNonce] = useState(0);
+  /** Set when search across essays opened this one at a match. */
+  const [findRequest, setFindRequest] = useState<{ query: string; nonce: number } | null>(null);
   const [findStickyRange, setFindStickyRange] = useState<DocRange | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Anchored layout is hidden for now — always use the sidenote rail.
@@ -335,7 +341,21 @@ export function DocumentEditor({
     return registerCommentSurface(editor, null);
   }, [editor]);
 
+  useEffect(() => {
+    if (!editor || !nodeId) return;
+    const take = () => {
+      const query = takeEssayFind(nodeId);
+      if (query == null) return;
+      setFindStickyRange(null);
+      setFindRequest((prev) => ({ query, nonce: (prev?.nonce ?? 0) + 1 }));
+      setFindOpen(true);
+    };
+    take();
+    return subscribeEssayFind(take);
+  }, [editor, nodeId]);
+
   function openFind() {
+    setFindRequest(null);
     if (editor) {
       const { from, to, empty } = editor.state.selection;
       // Always refresh sticky from the live selection (same as a fresh Ctrl+F),
@@ -596,10 +616,11 @@ export function DocumentEditor({
             key={
               findStickyRange
                 ? `${findStickyRange.from}-${findStickyRange.to}`
-                : "doc"
+                : `doc-${findRequest?.nonce ?? 0}`
             }
             editor={editor}
             initialStickyRange={findStickyRange}
+            initialQuery={findRequest?.query}
             focusNonce={findFocusNonce}
             onClose={() => {
               setFindOpen(false);
