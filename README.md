@@ -55,7 +55,8 @@ channels hold quick captures, optionally fed from Pushbullet or ntfy.
 
 **Copyedit.** A formatting check (quotes, dashes, spacing, repeated words)
 with one-click fixes, a dash converter for house style, AI proofread and
-consistency passes you review fix by fix, and repairs for messy pastes.
+consistency passes you review fix by fix, and repairs for messy pastes,
+including an AI cleanup you review as a diff.
 
 **Publishing.** Copy as rich text, Markdown or HTML. The Publish panel walks
 through Substack (native footnotes via a helper, title and subtitle), formats
@@ -76,7 +77,8 @@ in the browser before they're stored.
 
 **Optional AI.** Bring your own Anthropic or OpenAI key (kept on the
 device) for a chat sidebar that can critique, tighten, or rewrite a
-selection and apply the change as a diff.
+selection and apply the change as a diff. Save prompts you reuse as your own
+quick actions.
 
 It also installs as an app (PWA): long-press the icon for Notes, AI or
 Library, or share a link to BlogIDE from another app to save it to the

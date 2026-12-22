@@ -3,6 +3,8 @@
  * Never written to Supabase or baked into server env.
  */
 
+import type { AiEffort } from "@/lib/ai/models";
+
 export type AiProvider = "anthropic" | "openai";
 
 const STORAGE_KEY = "blogide.aiKeys";
@@ -14,6 +16,10 @@ export type AiKeys = {
   preferred?: AiProvider;
   /** Preferred Anthropic model id (see lib/ai/models.ts). */
   anthropicModel?: string;
+  /** How much Claude thinks; unset uses the model's own default. */
+  anthropicEffort?: AiEffort;
+  /** The same for OpenAI models. */
+  openaiEffort?: AiEffort;
   /** Preferred OpenAI model id (see lib/ai/models.ts). */
   openaiModel?: string;
 };

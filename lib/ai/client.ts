@@ -6,6 +6,7 @@ import {
 import {
   defaultModelForProvider,
   resolveModel,
+  type AiEffort,
 } from "@/lib/ai/models";
 
 import type { ChatImagePart } from "@/lib/ai/images";
@@ -21,25 +22,66 @@ export type ChatMessage = {
 export type ChatCompletionInput = {
   messages: ChatMessage[];
   system?: string;
+  /** Per-action guidance, sent apart so the essay prompt stays cached. */
+  systemAddon?: string;
   provider?: AiProvider;
   model?: string;
   /** Abort in-flight stream / request. */
   signal?: AbortSignal;
 };
 
-async function readError(response: Response): Promise<string> {
+/**
+ * The provider answered, but with nothing usable: it declined, or the reply
+ * was empty or cut off. Callers must not treat this as a (blank) result.
+ */
+export class UnusableReplyError extends Error {
+  name = "UnusableReplyError";
+}
+
+/** Who answered and what it used, from the provider's own count. */
+export type ReplyUsage = {
+  model: string;
+  /** All input, cached or not. */
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+};
+
+type ReplyPayload = {
+  text?: string;
+  usage?: ReplyUsage;
+  error?: string;
+  truncated?: boolean;
+  refused?: boolean;
+};
+
+function replyError(payload: ReplyPayload): Error {
+  const message = payload.error || "AI request failed.";
+  return payload.refused ? new UnusableReplyError(message) : new Error(message);
+}
+
+async function readError(response: Response): Promise<Error> {
   try {
-    const payload = (await response.json()) as { error?: string };
-    return payload.error || "AI request failed.";
+    return replyError((await response.json()) as ReplyPayload);
   } catch {
-    return "AI request failed.";
+    return new Error("AI request failed.");
   }
+}
+
+function requireText(text: string, truncated: boolean): string {
+  if (text.trim()) return text;
+  throw new UnusableReplyError(
+    truncated
+      ? "The model hit its length limit before writing a reply. Try a shorter passage."
+      : "The model returned an empty reply. Try again."
+  );
 }
 
 function resolveRequest(input: ChatCompletionInput): {
   provider: AiProvider;
   apiKey: string;
   model: string;
+  effort?: AiEffort;
 } {
   const keys = loadAiKeys();
   const provider = input.provider ?? getActiveProvider(keys);
@@ -54,48 +96,51 @@ function resolveRequest(input: ChatCompletionInput): {
     input.model ??
     (provider === "anthropic" ? keys.anthropicModel : keys.openaiModel);
   const model = resolveModel(provider, preferred);
-  return { provider, apiKey, model };
+  const effort = provider === "anthropic" ? keys.anthropicEffort : keys.openaiEffort;
+  return { provider, apiKey, model, effort };
 }
 
+/**
+ * One whole reply, streamed so long documents don't hit the lower limit and
+ * timeouts of a single response. Rejects if it is empty, or if it was cut off
+ * and the caller gave no `onTruncated` (a partial essay must never pass for a
+ * full one).
+ */
 export async function chatCompletion(
-  input: ChatCompletionInput
-): Promise<string> {
-  const { provider, apiKey, model } = resolveRequest(input);
-
-  const response = await fetch("/api/ai/chat", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-    },
-    signal: input.signal,
-    body: JSON.stringify({
-      provider,
-      model,
-      messages: input.messages,
-      system: input.system,
-    }),
-  });
-
-  const payload = (await response.json()) as { text?: string; error?: string };
-  if (!response.ok) {
-    throw new Error(payload.error || "AI request failed.");
+  input: ChatCompletionInput & {
+    onDelta?: (chunk: string) => void;
+    onTruncated?: () => void;
   }
-  return payload.text ?? "";
+): Promise<string> {
+  let truncated = false;
+  const text = await chatCompletionStream({
+    ...input,
+    onDelta: input.onDelta ?? (() => {}),
+    onTruncated: () => {
+      truncated = true;
+      input.onTruncated?.();
+    },
+  });
+  if (truncated && !input.onTruncated) {
+    throw new UnusableReplyError("The reply hit the length limit and was cut off.");
+  }
+  return text;
 }
 
 /**
  * Stream a chat completion. Calls `onDelta` with each text chunk.
- * Returns the full assistant text.
+ * Returns the full assistant text; rejects if there is none.
  */
 export async function chatCompletionStream(
   input: ChatCompletionInput & {
     onDelta: (chunk: string) => void;
     /** The provider stopped at the output-length limit. */
     onTruncated?: () => void;
+    /** Reported once the reply is done. */
+    onUsage?: (usage: ReplyUsage) => void;
   }
 ): Promise<string> {
-  const { provider, apiKey, model } = resolveRequest(input);
+  const { provider, apiKey, model, effort } = resolveRequest(input);
 
   const response = await fetch("/api/ai/chat", {
     method: "POST",
@@ -110,21 +155,24 @@ export async function chatCompletionStream(
       model,
       messages: input.messages,
       system: input.system,
+      systemAddon: input.systemAddon,
+      effort,
       stream: true,
     }),
   });
 
   if (!response.ok) {
-    throw new Error(await readError(response));
+    throw await readError(response);
   }
 
   // Non-stream fallback (proxy or middleware downgraded the response).
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {
-    const payload = (await response.json()) as { text?: string; error?: string };
-    if (payload.error) throw new Error(payload.error);
-    const text = payload.text ?? "";
-    if (text) input.onDelta(text);
+    const payload = (await response.json()) as ReplyPayload;
+    if (payload.error) throw replyError(payload);
+    const text = requireText(payload.text ?? "", Boolean(payload.truncated));
+    if (payload.truncated) input.onTruncated?.();
+    input.onDelta(text);
     return text;
   }
 
@@ -136,6 +184,7 @@ export async function chatCompletionStream(
   const decoder = new TextDecoder();
   let buffer = "";
   let full = "";
+  let truncated = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -149,13 +198,13 @@ export async function chatCompletionStream(
       const data = trimmed.slice(5).trim();
       if (!data || data === "[DONE]") continue;
       try {
-        const parsed = JSON.parse(data) as {
-          text?: string;
-          error?: string;
-          truncated?: boolean;
-        };
-        if (parsed.error) throw new Error(parsed.error);
-        if (parsed.truncated) input.onTruncated?.();
+        const parsed = JSON.parse(data) as ReplyPayload;
+        if (parsed.error) throw replyError(parsed);
+        if (parsed.truncated) {
+          truncated = true;
+          input.onTruncated?.();
+        }
+        if (parsed.usage) input.onUsage?.(parsed.usage);
         if (parsed.text) {
           full += parsed.text;
           input.onDelta(parsed.text);
@@ -167,7 +216,7 @@ export async function chatCompletionStream(
     }
   }
 
-  return full;
+  return requireText(full, truncated);
 }
 
 export { defaultModelForProvider, resolveModel };

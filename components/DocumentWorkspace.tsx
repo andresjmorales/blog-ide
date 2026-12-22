@@ -104,10 +104,10 @@ import {
 import { EssaySettingsPanel, type EssayTab } from "@/components/EssaySettingsPanel";
 import { EssayTitleBlock } from "@/components/EssayTitleBlock";
 import { KebabIcon } from "@/components/icons";
+import { ImportCleanupDialog } from "@/components/ImportCleanupDialog";
 import { MarkdownSplitView } from "@/components/MarkdownSplitView";
 import { convertMarkdownFootnoteLinks } from "@/lib/import/footnotePaste";
 import { getActiveProvider, loadAiKeys } from "@/lib/ai/keys";
-import { chatCompletion, IMPORT_CLEANUP_SYSTEM, unwrapMarkdownReply } from "@/lib/ai/client";
 import {
   getSourceSelection,
   getWysiwygSelection,
@@ -354,6 +354,8 @@ export function DocumentWorkspace({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [cleanupTab, setCleanupTab] = useState<CopyeditTab>("check");
+  const [importCleanupOpen, setImportCleanupOpen] = useState(false);
+  const closeImportCleanup = useCallback(() => setImportCleanupOpen(false), []);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishSnapshot, setPublishSnapshot] = useState("");
   const [cleanupEditor, setCleanupEditor] = useState<Editor | null>(null);
@@ -972,9 +974,6 @@ export function DocumentWorkspace({
       });
       return;
     }
-    const full = isMarkdownCanonical(mode)
-      ? sourceText
-      : packDocument(frontmatter, subtitle, author, publication, body);
     const provider = getActiveProvider(loadAiKeys());
     if (!provider) {
       await dialog.confirm({
@@ -985,33 +984,8 @@ export function DocumentWorkspace({
       });
       return;
     }
-    try {
-      const reply = await chatCompletion({
-        messages: [
-          {
-            role: "user",
-            content: `Clean up this pasted essay for BlogIDE:\n\n${full}`,
-          },
-        ],
-        system: IMPORT_CLEANUP_SYSTEM,
-        provider,
-      });
-      applyMarkdown(unwrapMarkdownReply(reply.trim()));
-    } catch (error) {
-      showErrorToast(error, "Could not clean import.", "ai-import-cleanup");
-    }
-  }, [
-    mode,
-    sourceText,
-    frontmatter,
-    subtitle,
-    author,
-    publication,
-    body,
-    applyMarkdown,
-    dialog,
-    inVault,
-  ]);
+    setImportCleanupOpen(true);
+  }, [dialog, inVault]);
 
   const convertFootnoteLinks = useCallback(async () => {
     const full = isMarkdownCanonical(mode)
@@ -1883,6 +1857,14 @@ export function DocumentWorkspace({
 
   const showMarkdownOnly = prefs.allowMarkdownOnly;
 
+  const importCleanupDialog = importCleanupOpen && !inVault && (
+    <ImportCleanupDialog
+      getMarkdown={currentMarkdown}
+      applyMarkdown={applyMarkdown}
+      onClose={closeImportCleanup}
+    />
+  );
+
   const overflowItems: OverflowItem[] = [
     // View
     ...(mode === "wysiwyg"
@@ -2243,6 +2225,7 @@ export function DocumentWorkspace({
         onAiCleanup={inVault ? undefined : () => void runAiImportCleanup()}
         allowAi={!inVault}
       />
+      {importCleanupDialog}
       <PublishDialog
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
@@ -2420,6 +2403,7 @@ export function DocumentWorkspace({
         onAiCleanup={inVault ? undefined : () => void runAiImportCleanup()}
         allowAi={!inVault}
       />
+      {importCleanupDialog}
       <PublishDialog
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
