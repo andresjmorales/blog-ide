@@ -17,6 +17,21 @@ The operator can also see account email, quota usage, timestamps, and which
 rows exist. Backups of the database (Supabase’s, or any dump the operator
 makes) contain the same data.
 
+## Deleting your account
+
+Settings → Account → Delete account removes your essays, revision history,
+notes, vault, library, images, PDFs and settings, the comments you left on
+other people's essays, and your sign-in. Your Stripe customer record is
+deleted too, which ends a paid plan at once; Stripe keeps past invoices. The
+browser you use for this also forgets its local copies and saved keys. Other
+browsers you signed in on keep theirs until you clear them.
+
+Two traces remain. People who shared an essay with you still see the address
+they invited. Database backups the operator already made keep your data until
+they expire.
+
+## Operator sign-in
+
 Whether the dashboard login uses MFA is an operator choice, not something the
 app can enforce.
 

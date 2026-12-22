@@ -276,6 +276,17 @@ export async function deleteLocalDocs(nodeIds: string[]): Promise<void> {
   await tx.done;
 }
 
+/** Forget every draft and queued save. For a deleted account. */
+export async function clearLocalWorkspace(): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(["docs", "syncQueue"], "readwrite");
+  await Promise.all([
+    tx.objectStore("docs").clear(),
+    tx.objectStore("syncQueue").clear(),
+    tx.done,
+  ]);
+}
+
 export async function enqueueSync(
   nodeId: string,
   op: "put" | "delete" = "put"

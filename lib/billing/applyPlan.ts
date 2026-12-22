@@ -57,6 +57,8 @@ export async function applyHostedPlan(
       user_id: input.userId,
       ...patch,
     });
+    // The account was deleted; Stripe is reporting the end of its plan.
+    if (error?.code === "23503") return;
     if (error) throw error;
     return;
   }

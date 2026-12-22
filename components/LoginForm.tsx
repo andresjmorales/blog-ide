@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { accountWasDeleted, eraseLocalData } from "@/lib/account/localData";
 import { requiresBetaCode } from "@/lib/hosted";
 import { createClient } from "@/lib/supabase/client";
 import { inviteSignupHref, shareTokenFromNextPath } from "@/lib/sharing/invite";
@@ -17,6 +18,12 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+
+  useEffect(() => {
+    if (!accountWasDeleted()) return;
+    void eraseLocalData().finally(() => setDeleted(true));
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -44,6 +51,12 @@ export function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="w-full max-w-sm">
       <h1 className="text-2xl font-semibold mb-8">Sign in to BlogIDE</h1>
+
+      {deleted && (
+        <p role="status" className="mb-6 text-sm">
+          Your account and everything in it was deleted.
+        </p>
+      )}
 
       <label className="block mb-4">
         <span className="block text-sm mb-1.5">Email</span>
