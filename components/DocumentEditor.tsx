@@ -640,6 +640,7 @@ export function DocumentEditor({
             <div className="editor-left-rails">
               <DocumentOutline
                 editor={editor}
+                nodeId={nodeId}
                 open={outlineOpen}
                 onToggle={() => setOutlineOpen((open) => !open)}
               />

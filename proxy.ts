@@ -69,7 +69,9 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except API routes, static assets, and PWA files.
-    "/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icons/|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)",
+    // Everything except API routes, static assets, and PWA files. Signed-out
+    // visitors get a redirect to the login page for whatever is matched, so a
+    // file in public/ that every page needs has to be listed here.
+    "/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|theme-init.js|offline.html|opengraph-image|icons/|vendor/|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)",
   ],
 };

@@ -643,6 +643,41 @@ body {
   color: var(--muted);
   font-size: 0.7rem;
 }
+.doc-goal-btn {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.7rem;
+  text-align: left;
+  width: 100%;
+}
+.doc-goal-btn:hover {
+  color: var(--foreground);
+}
+.doc-goal-track {
+  background: var(--border);
+  border-radius: 2px;
+  display: block;
+  height: 4px;
+  margin-bottom: 0.3rem;
+  overflow: hidden;
+}
+.doc-goal-fill {
+  background: color-mix(in srgb, var(--accent) 55%, var(--border));
+  display: block;
+  height: 100%;
+}
+.doc-goal-fill.is-reached {
+  background: var(--accent);
+}
+.doc-goal-input {
+  background: var(--background);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  outline: none;
+  padding: 0.2rem 0.4rem;
+  width: 100%;
+}
 .doc-stats-grid {
   display: grid;
   gap: 0.28rem 0.5rem;

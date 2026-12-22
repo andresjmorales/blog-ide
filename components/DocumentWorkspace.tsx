@@ -14,6 +14,7 @@ import {
   EditorOverflowMenu,
   type OverflowItem,
 } from "@/components/EditorOverflowMenu";
+import { outlineStartsOpen } from "@/lib/settings";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 import {
   absolutizeSiteRelativeHtml,
@@ -338,7 +339,6 @@ export function DocumentWorkspace({
   useEffect(() => {
     sourceTextRef.current = sourceText;
   }, [sourceText]);
-  const [outlineOpen, setOutlineOpen] = useState(true);
   /** Outline/sidenotes before entering split/source — restored on exit. */
   const [railsSnapshot, setRailsSnapshot] = useState<{
     outlineOpen: boolean;
@@ -381,6 +381,9 @@ export function DocumentWorkspace({
   const syncingNameRef = useRef(false);
   const prevDocumentNameRef = useRef<string | null | undefined>(documentName);
   const { prefs, updatePrefs } = useEditorPrefs();
+  const [outlineOpen, setOutlineOpen] = useState(() =>
+    outlineStartsOpen(prefs.outlineOpen)
+  );
   const persistEnabled = isSupabaseConfigured() && !previewMode && !!nodeId;
   // Vault essays can't be shared, so they never carry comment threads.
   const commentNodeId = persistEnabled && !inVault ? nodeId : null;
@@ -2359,7 +2362,10 @@ export function DocumentWorkspace({
         cleanupOpen={cleanupOpen}
         onOpenCleanup={() => openCleanup("check")}
         outlineOpen={outlineOpen}
-        onOutlineOpenChange={setOutlineOpen}
+        onOutlineOpenChange={(next) => {
+          setOutlineOpen(next);
+          updatePrefs({ outlineOpen: next });
+        }}
         inVault={inVault}
         commentNodeId={commentNodeId}
         nodeId={nodeId}

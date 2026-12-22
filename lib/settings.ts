@@ -41,8 +41,12 @@ export type EditorPrefs = {
   mobileOpenShell?: boolean;
   /** Phone launch surface: last used, Editor, or Notes. */
   mobileStartSurface?: MobileStartSurface;
+  /** Outline shown beside the prose; null follows the window's width. */
+  outlineOpen?: boolean | null;
   /** Show margin sidenotes beside the prose. */
   sidenotes?: boolean;
+  /** Word goals by essay id. Kept here so they never reach the markdown. */
+  wordGoals?: Record<string, number>;
   /** Anchored beside each mark, or a scrollable rail of all notes. */
   sidenoteLayout?: SidenoteLayout;
   /**
@@ -136,7 +140,9 @@ export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
   panelLayout: DEFAULT_PANEL_LAYOUT,
   mobileOpenShell: true,
   mobileStartSurface: "last",
+  outlineOpen: null,
   sidenotes: true,
+  wordGoals: {},
   sidenoteLayout: "sticky",
   footnoteDisplay: "rail",
   endnotesExpanded: null,
@@ -162,13 +168,45 @@ export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
 
 const LOCAL_KEY = "blogide.editorPrefs";
 
+/**
+ * With Files and Library docked, the outline and the footnote rail leave a
+ * laptop only a sliver for the essay. Below these widths they start closed.
+ */
+const OUTLINE_MIN_WINDOW = 1600;
+const SIDENOTES_MIN_WINDOW = 1400;
+
 export function loadLocalPrefs(): EditorPrefs {
   if (typeof window === "undefined") return {};
+  // Only until the person chooses: a saved choice overrides it.
+  const byWidth: EditorPrefs =
+    window.innerWidth < SIDENOTES_MIN_WINDOW ? { sidenotes: false } : {};
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "{}");
+    return { ...byWidth, ...JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "{}") };
   } catch {
-    return {};
+    return byWidth;
   }
+}
+
+export function outlineStartsOpen(saved: boolean | null): boolean {
+  if (saved != null) return saved;
+  return typeof window === "undefined" || window.innerWidth >= OUTLINE_MIN_WINDOW;
+}
+
+const MAX_WORD_GOAL = 1_000_000;
+
+/** A goal as typed ("1,500"), or null for none. */
+export function parseWordGoal(text: string): number | null {
+  const goal = Number(text.replace(/[\s,.]/g, ""));
+  return Number.isInteger(goal) && goal > 0 ? Math.min(goal, MAX_WORD_GOAL) : null;
+}
+
+function normalizeWordGoals(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([, goal]) => Number.isInteger(goal) && goal > 0 && goal <= MAX_WORD_GOAL
+    )
+  );
 }
 
 function normalizeMobileStartSurface(
@@ -206,6 +244,8 @@ export function mergePrefs(partial: EditorPrefs = {}): Required<EditorPrefs> {
     footnoteDisplay: normalizeFootnoteDisplay(merged.footnoteDisplay),
     endnotesExpanded:
       typeof merged.endnotesExpanded === "boolean" ? merged.endnotesExpanded : null,
+    outlineOpen: typeof merged.outlineOpen === "boolean" ? merged.outlineOpen : null,
+    wordGoals: normalizeWordGoals(merged.wordGoals),
     typography,
     smartQuotes: typography,
     panelLayout,
@@ -246,6 +286,7 @@ const DEVICE_PREF_KEYS = new Set<keyof EditorPrefs>([
   "mobileStartSurface",
   "markdownSplitWidth",
   "endnotesExpanded",
+  "outlineOpen",
 ]);
 
 /** The signed-in account's saved prefs, or null (signed out, offline, none). */
