@@ -45,7 +45,7 @@ import {
   modelLabel,
   modelsForProvider,
   resolveModel,
-  type AnthropicEffort,
+  type AiEffort,
 } from "@/lib/ai/models";
 import type { AiSelection } from "@/lib/ai/selection";
 import { countWords, formatWordCount } from "@/lib/editor/documentStats";
@@ -70,7 +70,7 @@ type Message = {
   imageCount?: number;
   /** Short status under a reply (cut off, images dropped, …). */
   notice?: string;
-  /** Model and tokens behind this reply (Anthropic only). */
+  /** Model and tokens behind this reply. */
   usage?: ReplyUsage;
   /** Per patch-block state, keyed by block index. */
   patchStatus?: Record<number, PatchStatus>;
@@ -330,8 +330,12 @@ export function AiSidebar({
     setKeys(saveAiKeys(patch));
   }
 
-  function setEffort(effort: AnthropicEffort | undefined) {
-    setKeys(saveAiKeys({ anthropicEffort: effort }));
+  function setEffort(effort: AiEffort | undefined) {
+    setKeys(
+      saveAiKeys(
+        provider === "openai" ? { openaiEffort: effort } : { anthropicEffort: effort }
+      )
+    );
   }
 
   function updateMessage(id: string, patch: (m: Message) => Partial<Message>) {
@@ -495,7 +499,7 @@ export function AiSidebar({
         onUsage: (usage) => {
           updateMessage(assistantId, () => ({ usage }));
           // Anthropic can hand a declined request to another model.
-          if (modelId && !usage.model.startsWith(modelId)) {
+          if (provider === "anthropic" && modelId && !usage.model.startsWith(modelId)) {
             notices.push(
               `${modelLabel(modelId)}'s safety filter declined this, so ${modelLabel(usage.model)} answered.`
             );
@@ -834,6 +838,8 @@ export function AiSidebar({
     );
   }
 
+  const savedEffort =
+    provider === "openai" ? keys.openaiEffort : keys.anthropicEffort;
   const settingsItems: OverflowItem[] = [
     {
       id: "key",
@@ -846,7 +852,7 @@ export function AiSidebar({
       label: "API keys…",
       onSelect: () => onOpenSettings?.(),
     },
-    ...(provider === "anthropic"
+    ...(provider
       ? [
           {
             kind: "submenu" as const,
@@ -856,14 +862,14 @@ export function AiSidebar({
               {
                 id: "effort-auto",
                 label: "Model default",
-                checked: keys.anthropicEffort === undefined,
+                checked: savedEffort === undefined,
                 disabled: busy,
                 onSelect: () => setEffort(undefined),
               },
               ...EFFORT_CHOICES.map((choice) => ({
                 id: `effort-${choice.id}`,
                 label: choice.label,
-                checked: keys.anthropicEffort === choice.id,
+                checked: savedEffort === choice.id,
                 disabled: busy,
                 onSelect: () => setEffort(choice.id),
               })),

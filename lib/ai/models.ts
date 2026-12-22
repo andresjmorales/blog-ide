@@ -7,11 +7,11 @@ export type AiModelOption = {
   hint: string;
 };
 
-/** How much a Claude model thinks before replying (`output_config.effort`). */
-export type AnthropicEffort = "low" | "medium" | "high";
+/** How much a model thinks before replying. Every listed model takes these. */
+export type AiEffort = "low" | "medium" | "high";
 
 /** Levels offered in the assistant's menu; unset keeps each model's own. */
-export const EFFORT_CHOICES: Array<{ id: AnthropicEffort; label: string }> = [
+export const EFFORT_CHOICES: Array<{ id: AiEffort; label: string }> = [
   { id: "low", label: "Low (faster, cheaper)" },
   { id: "medium", label: "Medium" },
   { id: "high", label: "High (slower, more careful)" },
@@ -19,7 +19,7 @@ export const EFFORT_CHOICES: Array<{ id: AnthropicEffort; label: string }> = [
 
 export type AnthropicModelOption = AiModelOption & {
   /** Sent on every request: API defaults differ between models. */
-  effort: AnthropicEffort;
+  effort: AiEffort;
   /**
    * Let Anthropic retry a request its safety filters decline on another
    * model (beta). Haiku has no server-side fallback.
@@ -108,7 +108,9 @@ export function defaultModelForProvider(provider: AiProvider): string {
 }
 
 export function modelLabel(id: string): string {
-  const listed = [...ANTHROPIC_MODELS, ...OPENAI_MODELS].find((m) => m.id === id);
+  // OpenAI reports the dated snapshot that answered.
+  const undated = id.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  const listed = [...ANTHROPIC_MODELS, ...OPENAI_MODELS].find((m) => m.id === undated);
   if (listed) return listed.label;
   // Anthropic can answer with a model that isn't offered here.
   const claude = /^claude-([a-z]+)-(\d)(?:-(\d))?(?:-\d{8})?$/.exec(id);

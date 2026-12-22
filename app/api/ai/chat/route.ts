@@ -113,10 +113,14 @@ function anthropicSystem(body: Body) {
   return blocks.length > 0 ? blocks : undefined;
 }
 
+/** The writer's thinking level, or undefined for the model's own. */
+function chosenEffort(body: Body) {
+  return EFFORT_CHOICES.find((choice) => choice.id === body.effort)?.id;
+}
+
 function anthropicRequest(apiKey: string, body: Body, model: string): RequestInit {
   const option = ANTHROPIC_MODELS.find((m) => m.id === model) ?? ANTHROPIC_MODELS[0];
-  const effort =
-    EFFORT_CHOICES.find((choice) => choice.id === body.effort)?.id ?? option.effort;
+  const effort = chosenEffort(body) ?? option.effort;
   const headers: Record<string, string> = {
     "content-type": "application/json",
     "x-api-key": apiKey,
@@ -180,7 +184,7 @@ type Body = {
   systemAddon?: string;
   /** Optional model id; validated against the allowlist in lib/ai/models.ts. */
   model?: string;
-  /** Optional Claude thinking level; anything unknown uses the model's own. */
+  /** Optional thinking level; anything unknown uses the model's own. */
   effort?: string;
   /** When true, respond with text/event-stream deltas. */
   stream?: boolean;
@@ -433,6 +437,7 @@ async function chatOpenAi(apiKey: string, body: Body, model: string) {
     body: JSON.stringify({
       model: model || defaultModelForProvider("openai"),
       messages,
+      reasoning_effort: chosenEffort(body),
     }),
   });
 
@@ -464,7 +469,9 @@ async function streamOpenAi(apiKey: string, body: Body, model: string) {
     body: JSON.stringify({
       model: model || defaultModelForProvider("openai"),
       messages,
+      reasoning_effort: chosenEffort(body),
       stream: true,
+      stream_options: { include_usage: true },
     }),
   });
 
@@ -497,12 +504,32 @@ async function streamOpenAi(apiKey: string, body: Body, model: string) {
             if (!data || data === "[DONE]") continue;
             try {
               const event = JSON.parse(data) as {
+                model?: string;
+                /** Only on the last chunk, which has no choices. */
+                usage?: {
+                  prompt_tokens?: number;
+                  completion_tokens?: number;
+                  prompt_tokens_details?: { cached_tokens?: number };
+                } | null;
                 choices?: Array<{
                   delta?: { content?: string };
                   finish_reason?: string | null;
                 }>;
                 error?: { message?: string };
               };
+              if (event.usage) {
+                controller.enqueue(
+                  encodeSse({
+                    usage: {
+                      model: event.model ?? model,
+                      inputTokens: event.usage.prompt_tokens ?? 0,
+                      cachedTokens:
+                        event.usage.prompt_tokens_details?.cached_tokens ?? 0,
+                      outputTokens: event.usage.completion_tokens ?? 0,
+                    },
+                  })
+                );
+              }
               if (event.choices?.[0]?.finish_reason === "length") {
                 controller.enqueue(encodeSse({ truncated: true }));
               }

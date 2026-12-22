@@ -6,7 +6,7 @@ import {
 import {
   defaultModelForProvider,
   resolveModel,
-  type AnthropicEffort,
+  type AiEffort,
 } from "@/lib/ai/models";
 
 import type { ChatImagePart } from "@/lib/ai/images";
@@ -81,7 +81,7 @@ function resolveRequest(input: ChatCompletionInput): {
   provider: AiProvider;
   apiKey: string;
   model: string;
-  effort?: AnthropicEffort;
+  effort?: AiEffort;
 } {
   const keys = loadAiKeys();
   const provider = input.provider ?? getActiveProvider(keys);
@@ -96,7 +96,7 @@ function resolveRequest(input: ChatCompletionInput): {
     input.model ??
     (provider === "anthropic" ? keys.anthropicModel : keys.openaiModel);
   const model = resolveModel(provider, preferred);
-  const effort = provider === "anthropic" ? keys.anthropicEffort : undefined;
+  const effort = provider === "anthropic" ? keys.anthropicEffort : keys.openaiEffort;
   return { provider, apiKey, model, effort };
 }
 
@@ -136,7 +136,7 @@ export async function chatCompletionStream(
     onDelta: (chunk: string) => void;
     /** The provider stopped at the output-length limit. */
     onTruncated?: () => void;
-    /** Reported once the reply is done (Anthropic only). */
+    /** Reported once the reply is done. */
     onUsage?: (usage: ReplyUsage) => void;
   }
 ): Promise<string> {

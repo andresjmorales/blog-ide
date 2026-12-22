@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/requireUser", () => ({ requireUser: async () => null }));
 
 import { POST } from "@/app/api/ai/chat/route";
-import { ANTHROPIC_MODELS } from "@/lib/ai/models";
+import { ANTHROPIC_MODELS, modelLabel } from "@/lib/ai/models";
 import {
   chatCompletion,
   chatCompletionStream,
@@ -17,6 +17,8 @@ type Sent = {
     max_tokens?: number;
     output_config?: { effort: string };
     fallbacks?: string;
+    reasoning_effort?: string;
+    stream_options?: { include_usage: boolean };
     system?: Array<{ text: string; cache_control?: unknown }>;
     messages: Array<{ role: string; content: unknown }>;
   };
@@ -64,9 +66,9 @@ afterEach(() => {
 });
 
 const json = (payload: unknown) => () => new Response(JSON.stringify(payload));
-const sse = (...events: Array<{ type: string } & Record<string, unknown>>) => () =>
+const sse = (...events: Array<{ type?: string } & Record<string, unknown>>) => () =>
   new Response(
-    events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("")
+    events.map((e) => `${e.type ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`).join("")
   );
 const textDelta = (text: string) => ({
   type: "content_block_delta",
@@ -199,6 +201,38 @@ describe("OpenAI requests", () => {
     });
     expect(sent[0].body.model).toBe("gpt-6-luna");
     expect(sent[0].body.fallbacks).toBeUndefined();
+    expect(sent[0].body).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("sends the saved thinking level and reports usage", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ openai: "sk-test", openaiEffort: "high", anthropicEffort: "low" })
+    );
+    const model = "gpt-6-luna-2026-10-14";
+    upstream = sse(
+      { model, choices: [{ delta: { content: "ok" }, finish_reason: "stop" }], usage: null },
+      {
+        model,
+        choices: [],
+        usage: {
+          prompt_tokens: 330,
+          completion_tokens: 42,
+          prompt_tokens_details: { cached_tokens: 300 },
+        },
+      }
+    );
+    const onUsage = vi.fn();
+    await chatCompletionStream({ messages, onDelta: () => {}, onUsage });
+    expect(sent[0].body.reasoning_effort).toBe("high");
+    expect(sent[0].body.stream_options).toEqual({ include_usage: true });
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+      model,
+      inputTokens: 330,
+      cachedTokens: 300,
+      outputTokens: 42,
+    });
+    expect(modelLabel(model)).toBe("GPT-6 Luna");
   });
 });
 

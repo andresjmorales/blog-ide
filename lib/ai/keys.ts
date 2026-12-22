@@ -3,7 +3,7 @@
  * Never written to Supabase or baked into server env.
  */
 
-import type { AnthropicEffort } from "@/lib/ai/models";
+import type { AiEffort } from "@/lib/ai/models";
 
 export type AiProvider = "anthropic" | "openai";
 
@@ -17,7 +17,9 @@ export type AiKeys = {
   /** Preferred Anthropic model id (see lib/ai/models.ts). */
   anthropicModel?: string;
   /** How much Claude thinks; unset uses the model's own default. */
-  anthropicEffort?: AnthropicEffort;
+  anthropicEffort?: AiEffort;
+  /** The same for OpenAI models. */
+  openaiEffort?: AiEffort;
   /** Preferred OpenAI model id (see lib/ai/models.ts). */
   openaiModel?: string;
 };
