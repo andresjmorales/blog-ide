@@ -13,7 +13,15 @@ import { renderLatexHtml } from "@/lib/editor/math";
 import { FootnoteNodeView } from "@/components/FootnoteNodeView";
 import { EndnotesSection } from "@/components/EndnotesSection";
 import { CommentHighlights } from "@/lib/comments/highlights";
-import { setActiveThread } from "@/lib/comments/store";
+import { setActiveThread, submitTypedSuggestion } from "@/lib/comments/store";
+import {
+  commitSuggestionDraft,
+  hasSuggestionDraft,
+  isSuggesting,
+  setSuggesting,
+  SuggestMode,
+} from "@/lib/comments/suggestMode";
+import { showToast } from "@/lib/ui/toast";
 import { useCommentHighlights } from "@/lib/comments/useCommentHighlights";
 import { registerCommentSurface } from "@/lib/comments/surfaces";
 
@@ -87,23 +95,47 @@ type Props = {
   /** Markdown body (frontmatter already split off). */
   body: string;
   commentsEnabled: boolean;
+  /** Typing in the essay makes suggestions (people who can suggest). */
+  suggesting?: boolean;
   onEditor?: (editor: Editor | null) => void;
 };
+
+function explainRefusal() {
+  showToast({
+    message:
+      "Suggestions can change words inside one paragraph. For anything bigger, leave a comment.",
+    replaceKey: "suggest-refused",
+  });
+}
 
 /**
  * The invitee's copy of a shared essay: the same schema and footnote node
  * views as the owner's editor, with editing off, so anchors made here
- * resolve against the owner's text model.
+ * resolve against the owner's text model. In Suggesting mode typing is
+ * allowed but only ever becomes a suggestion (lib/comments/suggestMode.ts).
  */
-export function ReadOnlyEssay({ body, commentsEnabled, onEditor }: Props) {
+export function ReadOnlyEssay({
+  body,
+  commentsEnabled,
+  suggesting = false,
+  onEditor,
+}: Props) {
   const initial = useMemo(() => parseBody(body), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const editorRef = useRef<Editor | null>(null);
   const editor = useEditor({
     extensions: [
       ...createExtensions().map(withReadOnlyViews),
       CommentHighlights.configure({
         onActivate: (threadId) => setActiveThread(threadId),
       }),
+      SuggestMode.configure({
+        onSuggest: ({ anchor, insert }) => void submitTypedSuggestion(anchor, insert),
+        onRefused: explainRefusal,
+      }),
     ],
+    // Typed suggestions get curly quotes; "## " must not try to be a heading.
+    enableInputRules: ["smartQuotes", "typography"],
+    enablePasteRules: false,
     content: initial,
     editable: false,
     immediatelyRender: false,
@@ -114,6 +146,10 @@ export function ReadOnlyEssay({ body, commentsEnabled, onEditor }: Props) {
         spellcheck: "false",
       },
       handleClickOn(_view, _pos, _node, _nodePos, event) {
+        // While suggesting, a click in a link places the caret, as in Docs.
+        if (editorRef.current && isSuggesting(editorRef.current) && !event.metaKey && !event.ctrlKey) {
+          return false;
+        }
         const target = event.target;
         if (!(target instanceof Element)) return false;
         const link = target.closest("a[href]");
@@ -128,11 +164,36 @@ export function ReadOnlyEssay({ body, commentsEnabled, onEditor }: Props) {
     },
   });
 
+  useEffect(() => {
+    editorRef.current = editor;
+    if (editor) setSuggesting(editor, suggesting);
+  }, [editor, suggesting]);
+
+  // A half-typed suggestion is saved when the tab is hidden (phones may
+  // never bring it back) and guarded when it is closed.
+  useEffect(() => {
+    if (!editor || !suggesting) return;
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") commitSuggestionDraft(editor);
+    };
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (hasSuggestionDraft(editor)) event.preventDefault();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("beforeunload", onUnload);
+      commitSuggestionDraft(editor);
+    };
+  }, [editor, suggesting]);
+
   // Refresh: swap in the latest text without rebuilding the editor.
   const lastBody = useRef(body);
   useEffect(() => {
     if (!editor || body === lastBody.current) return;
     lastBody.current = body;
+    commitSuggestionDraft(editor);
     editor.commands.setContent(parseBody(body), { emitUpdate: false });
   }, [editor, body]);
 

@@ -22,6 +22,11 @@ function parser() {
   return shared;
 }
 
+/** Back to the markdown a footnote stores. */
+export function footnoteMarkdownFromDoc(doc: PMNode): string {
+  return parser().manager.serialize(doc.toJSON()).trim();
+}
+
 const MAX_CACHED = 300;
 const cache = new Map<string, PMNode>();
 

@@ -17,6 +17,9 @@ export type CommentRow = {
   author_name: string | null;
   kind: "comment" | "suggestion";
   anchor: CommentAnchor | null;
+  /** Suggestion roots: the text to put where the anchor's quote is. */
+  suggestion?: { insert: string } | null;
+  /** Empty on a suggestion without a note. */
   body: string;
   status: CommentStatus;
   created_at: string;
@@ -38,6 +41,8 @@ export type ThreadPlacement = {
   order: number;
   /** Tie-breaker inside a footnote (offset into the note). */
   subOrder: number;
+  /** Suggestions: the quoted words are still there, so it can be applied. */
+  applicable?: boolean;
   /** 1-based footnote number for footnote threads that still exist. */
   footnoteNumber?: number;
 };
@@ -46,12 +51,23 @@ export function canWriteComments(access: CommentAccess | null): boolean {
   return access === "owner" || access === "commenter" || access === "suggester";
 }
 
+/** The owner edits the essay itself, so only invitees suggest. */
+export function canSuggestEdits(access: CommentAccess | null): boolean {
+  return access === "suggester";
+}
+
+export function isSuggestion(thread: CommentThread): boolean {
+  return thread.root.kind === "suggestion";
+}
+
 /** Owner, or the thread's author while they can still write. */
 export function canSetThreadStatus(
   access: CommentAccess | null,
   me: string | null,
   thread: CommentThread
 ): boolean {
+  // Suggestions are accepted or rejected instead.
+  if (isSuggestion(thread)) return false;
   if (access === "owner") return true;
   return canWriteComments(access) && me != null && thread.root.author_id === me;
 }
@@ -69,6 +85,10 @@ export function groupThreads(rows: CommentRow[]): CommentThread[] {
   const threads = new Map<string, CommentThread>();
   for (const row of rows) {
     if (row.thread_id == null && isCommentAnchor(row.anchor)) {
+      // A suggestion without its text can't be shown truthfully.
+      if (row.kind === "suggestion" && typeof row.suggestion?.insert !== "string") {
+        continue;
+      }
       threads.set(row.id, {
         id: row.id,
         root: { ...row, anchor: normalizeAnchor(row.anchor) },
@@ -131,6 +151,10 @@ const FAILURE_COPY: Record<string, string> = {
   invalid_anchor: "Select some text to comment on.",
   too_many: "This essay has reached its comment limit.",
   invalid_status: "Could not update the thread.",
+  suggest_forbidden: "You can comment on this essay but not suggest edits.",
+  invalid_suggestion:
+    "A suggestion has to change some text and stay inside one paragraph.",
+  already_decided: "This suggestion was already decided in another tab.",
 };
 
 export function commentFailureMessage(reason: string | undefined): string {

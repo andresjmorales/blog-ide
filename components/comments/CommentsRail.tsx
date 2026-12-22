@@ -9,6 +9,7 @@ import {
   submitDraft,
   submitEdit,
   submitReply,
+  submitSuggestionDraft,
   submitThreadStatus,
   useCommentSession,
   type CommentSession,
@@ -16,14 +17,23 @@ import {
 import {
   canEditComment,
   canSetThreadStatus,
+  canSuggestEdits,
   canWriteComments,
   initialsFor,
+  isSuggestion,
   sortThreadsByPlacement,
   threadMatchesFilter,
   type CommentFilter,
   type CommentRow,
   type CommentThread,
 } from "@/lib/comments/types";
+
+import {
+  PendingSuggestionCard,
+  SuggestionDecision,
+  SuggestionForm,
+  SuggestionSummaryLine,
+} from "@/components/comments/SuggestionParts";
 
 type Props = {
   variant: "owner" | "invitee";
@@ -160,6 +170,7 @@ function CommentBody({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mine = canEditComment(session.access, session.me, row);
   const edited = row.updated_at !== row.created_at && row.thread_id != null;
+  const suggestion = row.kind === "suggestion";
 
   return (
     <div className="comment-row">
@@ -174,7 +185,7 @@ function CommentBody({
       {editing ? (
         <Composer
           initial={row.body}
-          placeholder="Edit comment"
+          placeholder={suggestion ? "Add a note" : "Edit comment"}
           submitLabel="Save"
           autoFocus
           onCancel={() => setEditing(false)}
@@ -185,12 +196,12 @@ function CommentBody({
           }}
         />
       ) : (
-        <p className="comment-text">{row.body}</p>
+        row.body && <p className="comment-text">{row.body}</p>
       )}
       {mine && !editing && (
         <div className="comment-row-actions" onClick={(event) => event.stopPropagation()}>
           <button type="button" className="comment-link" onClick={() => setEditing(true)}>
-            Edit
+            {!suggestion ? "Edit" : row.body ? "Edit note" : "Add note"}
           </button>
           {confirmDelete ? (
             <>
@@ -199,7 +210,11 @@ function CommentBody({
                 className="comment-link is-danger"
                 onClick={() => void submitDelete(row.id)}
               >
-                {row.thread_id == null ? "Delete thread" : "Delete"}
+                {suggestion
+                  ? "Withdraw suggestion"
+                  : row.thread_id == null
+                    ? "Delete thread"
+                    : "Delete"}
               </button>
               <button type="button" className="comment-link" onClick={() => setConfirmDelete(false)}>
                 Keep
@@ -227,6 +242,8 @@ function ThreadCard({
   const placement = session.placements[thread.id];
   const anchor = thread.root.anchor;
   const resolved = thread.root.status !== "open";
+  const suggestion = isSuggestion(thread);
+  const applicable = placement?.applicable === true;
   const cardRef = useRef<HTMLDivElement>(null);
   const [replying, setReplying] = useState(false);
 
@@ -259,20 +276,32 @@ function ThreadCard({
     >
       <div className="comment-quote-row">
         {chip && <span className="comment-chip">{chip}</span>}
-        {placement?.detached && (
+        {thread.root.status === "accepted" && <span className="comment-chip">Accepted</span>}
+        {thread.root.status === "rejected" && <span className="comment-chip">Rejected</span>}
+        {(suggestion ? !resolved && placement && !applicable : placement?.detached) && (
           <span className="comment-chip is-warning" title="The quoted text was changed or removed">
             Text changed
           </span>
         )}
       </div>
-      <blockquote className={`comment-quote${placement?.detached ? " is-detached" : ""}`}>
-        {anchor.quote.length > 240 ? `${anchor.quote.slice(0, 237)}…` : anchor.quote}
-      </blockquote>
+      {suggestion ? (
+        <SuggestionSummaryLine
+          quote={anchor.quote}
+          insert={thread.root.suggestion?.insert ?? ""}
+        />
+      ) : (
+        <blockquote className={`comment-quote${placement?.detached ? " is-detached" : ""}`}>
+          {anchor.quote.length > 240 ? `${anchor.quote.slice(0, 237)}…` : anchor.quote}
+        </blockquote>
+      )}
       <CommentBody session={session} row={thread.root} />
       {thread.replies.map((reply) => (
         <CommentBody key={reply.id} session={session} row={reply} />
       ))}
       <div className="comment-thread-actions" onClick={(event) => event.stopPropagation()}>
+        {suggestion && session.access === "owner" && (
+          <SuggestionDecision thread={thread} applicable={applicable} />
+        )}
         {canWriteComments(session.access) && !resolved && !replying && (
           <button type="button" className="comment-link" onClick={() => setReplying(true)}>
             Reply
@@ -406,15 +435,28 @@ export function CommentsRail({ variant, onClose, onCommentOnSelection, className
                 ? `${session.draft.anchor.quote.slice(0, 237)}…`
                 : session.draft.anchor.quote}
             </blockquote>
-            <Composer
-              placeholder="Add a comment"
-              submitLabel="Comment"
-              autoFocus
-              onCancel={cancelCommentDraft}
-              onSubmit={submitDraft}
-            />
+            {session.draft.kind === "suggestion" ? (
+              <SuggestionForm
+                key={`${session.draft.anchor.hint}:${session.draft.anchor.quote}`}
+                quote={session.draft.anchor.quote}
+                onCancel={cancelCommentDraft}
+                onSubmit={submitSuggestionDraft}
+              />
+            ) : (
+              <Composer
+                placeholder="Add a comment"
+                submitLabel="Comment"
+                autoFocus
+                onCancel={cancelCommentDraft}
+                onSubmit={submitDraft}
+              />
+            )}
           </div>
         )}
+
+        {session.pending.map((item) => (
+          <PendingSuggestionCard key={item.id} item={item} />
+        ))}
 
         {session.status === "idle" && (
           <p className="comments-rail-empty">
@@ -429,10 +471,12 @@ export function CommentsRail({ variant, onClose, onCommentOnSelection, className
         {session.status === "ready" && session.threads.length === 0 && !session.draft && (
           <p className="comments-rail-empty">
             {variant === "owner"
-              ? "No comments yet. People you share this essay with (⋯ → Share…) can comment on its text and footnotes."
-              : writable
-                ? "Select text in the essay or a footnote, then choose Comment."
-                : "No comments yet."}
+              ? "No comments yet. People you share this essay with (⋯ → Share…) can comment on its text and footnotes, or suggest edits for you to accept."
+              : canSuggestEdits(session.access)
+                ? "Turn on Suggesting and type in the essay, or select text and choose Comment or Suggest edit."
+                : writable
+                  ? "Select text in the essay or a footnote, then choose Comment."
+                  : "No comments yet."}
           </p>
         )}
 

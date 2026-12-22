@@ -4,13 +4,16 @@ import { useSyncExternalStore } from "react";
 import type { CommentAnchor } from "@/lib/comments/anchors";
 import {
   addDocumentComment,
+  addDocumentSuggestion,
   deleteComment,
   editComment,
   fetchCommentParticipants,
   listDocumentComments,
   replyToComment,
+  setSuggestionStatus,
   setThreadStatus,
   type CommentParticipant,
+  type SuggestionStatus,
 } from "@/lib/comments/api";
 import {
   commentFailureMessage,
@@ -28,6 +31,16 @@ import {
 
 export type CommentDraft = {
   anchor: CommentAnchor;
+  kind: "comment" | "suggestion";
+};
+
+/** An edit typed in Suggesting mode that the server doesn't have yet. */
+export type PendingSuggestion = {
+  id: string;
+  anchor: CommentAnchor;
+  insert: string;
+  /** Why the last try failed; null while saving. */
+  error: string | null;
 };
 
 export type CommentSession = {
@@ -43,6 +56,7 @@ export type CommentSession = {
   /** Bumped when the rail asks the editor to reveal the active thread. */
   revealNonce: number;
   draft: CommentDraft | null;
+  pending: PendingSuggestion[];
   loadedAt: number;
 };
 
@@ -58,6 +72,7 @@ const EMPTY: CommentSession = {
   activeThreadId: null,
   revealNonce: 0,
   draft: null,
+  pending: [],
   loadedAt: 0,
 };
 
@@ -223,6 +238,7 @@ function placementsEqual(
       x.detached !== y.detached ||
       x.order !== y.order ||
       x.subOrder !== y.subOrder ||
+      x.applicable !== y.applicable ||
       x.footnoteNumber !== y.footnoteNumber
     ) {
       return false;
@@ -231,15 +247,18 @@ function placementsEqual(
   return true;
 }
 
-export function startCommentDraft(anchor: CommentAnchor): void {
-  set({ draft: { anchor }, activeThreadId: null });
+export function startCommentDraft(
+  anchor: CommentAnchor,
+  kind: CommentDraft["kind"] = "comment"
+): void {
+  set({ draft: { anchor, kind }, activeThreadId: null });
 }
 
 export function cancelCommentDraft(): void {
   if (state.draft) set({ draft: null });
 }
 
-type Outcome = { ok: true } | { ok: false; message: string };
+export type Outcome = { ok: true } | { ok: false; message: string };
 
 async function run(
   action: () => Promise<{ ok: boolean; reason?: string }>
@@ -265,6 +284,74 @@ export async function submitDraft(body: string): Promise<Outcome> {
     set({ draft: null, activeThreadId: id });
   }
   return outcome.ok ? { ok: true } : outcome;
+}
+
+/** Suggest replacing the drafted quote (the form in the rail). */
+export async function submitSuggestionDraft(
+  insert: string,
+  note: string
+): Promise<Outcome> {
+  const { nodeId, draft } = state;
+  if (!nodeId || !draft) return { ok: false, message: "Select text first." };
+  const outcome = await run(() =>
+    addDocumentSuggestion(nodeId, draft.anchor, insert, note)
+  );
+  if (!outcome.ok) return outcome;
+  const id = typeof outcome.result?.id === "string" ? outcome.result.id : null;
+  set({ draft: null, activeThreadId: id });
+  return { ok: true };
+}
+
+let pendingSeq = 0;
+
+/**
+ * Save an edit typed in Suggesting mode. It shows at once and stays in the
+ * session (with Retry) if the save fails, so typed words are never lost.
+ */
+export async function submitTypedSuggestion(
+  anchor: CommentAnchor,
+  insert: string
+): Promise<void> {
+  pendingSeq += 1;
+  const item = { id: `pending-${pendingSeq}`, anchor, insert, error: null };
+  set({ pending: [...state.pending, item] });
+  await retryPendingSuggestion(item.id);
+}
+
+export async function retryPendingSuggestion(id: string): Promise<void> {
+  const { nodeId } = state;
+  const item = state.pending.find((p) => p.id === id);
+  if (!nodeId || !item) return;
+  const patch = (error: string | null) =>
+    set({ pending: state.pending.map((p) => (p.id === id ? { ...p, error } : p)) });
+  patch(null);
+  try {
+    const result = await addDocumentSuggestion(nodeId, item.anchor, item.insert, "");
+    if (!result.ok) {
+      patch(commentFailureMessage(result.reason));
+      return;
+    }
+  } catch {
+    patch("Could not reach BlogIDE.");
+    return;
+  }
+  // Reload first so the change doesn't blink out between the two.
+  if (state.nodeId === nodeId) await refreshComments();
+  discardPendingSuggestion(id);
+}
+
+export function discardPendingSuggestion(id: string): void {
+  if (!state.pending.some((p) => p.id === id)) return;
+  set({ pending: state.pending.filter((p) => p.id !== id) });
+}
+
+export async function submitSuggestionStatus(
+  threadId: string,
+  status: SuggestionStatus
+): Promise<Outcome> {
+  const thread = state.threads.find((t) => t.id === threadId);
+  if (!thread) return { ok: false, message: commentFailureMessage("not_found") };
+  return run(() => setSuggestionStatus(threadId, status, thread.root.status));
 }
 
 export async function submitReply(threadId: string, body: string): Promise<Outcome> {

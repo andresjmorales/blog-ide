@@ -14,6 +14,7 @@ import {
   railNotesEqual,
   type RailNote,
 } from "@/lib/editor/footnoteNumbers";
+import { isEssayEditable } from "@/lib/editor/essayEditable";
 import { openFootnoteCardNear } from "@/lib/editor/footnoteOpen";
 import { findEditorScroller, scrollRectIntoScroller } from "@/lib/editor/editorScroll";
 import { useCommentSessionValue } from "@/lib/comments/store";
@@ -164,7 +165,7 @@ const Endnote = memo(function Endnote({
   preview: boolean;
 }) {
   const html = useMemo(() => footnoteHtml(note.content), [note.content]);
-  const readOnly = !editor.isEditable;
+  const readOnly = !isEssayEditable(editor);
   const [editing, setEditing] = useState(false);
   const stopEditing = useCallback(() => setEditing(false), []);
 

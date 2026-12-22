@@ -5,7 +5,9 @@ import type {
   CommentFootnoteDot,
   CommentHighlightInput,
   CommentHighlightRange,
+  SuggestionHighlight,
 } from "@/lib/comments/highlights";
+import { resolveSuggestionMarks, type SuggestionMark } from "@/lib/comments/suggestions";
 import type { CommentThread, ThreadPlacement } from "@/lib/comments/types";
 import { indexFootnotes, type FootnoteIndex } from "@/lib/editor/footnoteNumbers";
 
@@ -13,6 +15,17 @@ export type ThreadResolution = {
   highlights: CommentHighlightInput;
   placements: Record<string, ThreadPlacement>;
 };
+
+/** What a suggestion would change in `doc`; null for comments and lost text. */
+function suggestionMarks(doc: PMNode, thread: CommentThread): SuggestionMark[] | null {
+  const { anchor, suggestion } = thread.root;
+  return suggestion ? resolveSuggestionMarks(doc, anchor, suggestion.insert) : null;
+}
+
+/** For the placement: undefined on comments, which are never applied. */
+function applicability(thread: CommentThread, marks: SuggestionMark[] | null) {
+  return thread.root.suggestion ? { applicable: marks != null } : {};
+}
 
 /**
  * Resolve every thread against the essay: body threads become highlight
@@ -28,6 +41,7 @@ export function resolveThreads(
   footnoteIndex?: FootnoteIndex | null
 ): ThreadResolution {
   const ranges: CommentHighlightRange[] = [];
+  const suggestions: SuggestionHighlight[] = [];
   const placements: Record<string, ThreadPlacement> = {};
   const dotThreads = new Map<number, string[]>();
   let notes: { byId: Map<string, { pos: number; number: number; content: string }> } | null =
@@ -49,12 +63,33 @@ export function resolveThreads(
     const anchor = thread.root.anchor;
     const open = thread.root.status === "open";
     if (anchor.scope === "body") {
-      const hit = resolveAnchor(doc, anchor);
-      if (!hit) {
-        placements[thread.id] = { detached: true, order: 0, subOrder: 0 };
+      const marks = suggestionMarks(doc, thread);
+      if (marks && marks.length > 0) {
+        placements[thread.id] = {
+          detached: false,
+          order: marks[0].removed?.from ?? marks[0].at,
+          subOrder: 0,
+          applicable: true,
+        };
+        if (open) suggestions.push({ threadId: thread.id, marks });
         continue;
       }
-      placements[thread.id] = { detached: false, order: hit.from, subOrder: 0 };
+      const hit = resolveAnchor(doc, anchor);
+      if (!hit) {
+        placements[thread.id] = {
+          detached: true,
+          order: 0,
+          subOrder: 0,
+          ...applicability(thread, null),
+        };
+        continue;
+      }
+      placements[thread.id] = {
+        detached: false,
+        order: hit.from,
+        subOrder: 0,
+        ...applicability(thread, null),
+      };
       if (open) ranges.push({ threadId: thread.id, from: hit.from, to: hit.to });
       continue;
     }
@@ -62,7 +97,12 @@ export function resolveThreads(
       ? footnotes().byId.get(anchor.footnoteId)
       : undefined;
     if (!note) {
-      placements[thread.id] = { detached: true, order: 0, subOrder: 0 };
+      placements[thread.id] = {
+        detached: true,
+        order: 0,
+        subOrder: 0,
+        ...applicability(thread, null),
+      };
       continue;
     }
     const noteDoc = footnoteDocFromMarkdown(note.content);
@@ -73,6 +113,7 @@ export function resolveThreads(
         order: 0,
         subOrder: 0,
         footnoteNumber: note.number,
+        ...applicability(thread, null),
       };
       continue;
     }
@@ -81,6 +122,7 @@ export function resolveThreads(
       order: note.pos,
       subOrder: offsetAtPos(projectText(noteDoc), hit.from),
       footnoteNumber: note.number,
+      ...applicability(thread, suggestionMarks(noteDoc, thread)),
     };
     if (open) {
       const list = dotThreads.get(note.pos) ?? [];
@@ -95,7 +137,7 @@ export function resolveThreads(
     .map(([pos, threadIds]) => ({ pos, threadIds }));
 
   return {
-    highlights: { ranges, dots, activeThreadId },
+    highlights: { ranges, dots, suggestions, activeThreadId },
     placements,
   };
 }
@@ -108,6 +150,7 @@ export function resolveFootnoteThreads(
   activeThreadId: string | null
 ): CommentHighlightInput {
   const ranges: CommentHighlightRange[] = [];
+  const suggestions: SuggestionHighlight[] = [];
   for (const thread of threads) {
     const anchor = thread.root.anchor;
     if (
@@ -117,9 +160,14 @@ export function resolveFootnoteThreads(
     ) {
       continue;
     }
+    const marks = suggestionMarks(noteDoc, thread);
+    if (marks) {
+      suggestions.push({ threadId: thread.id, marks });
+      continue;
+    }
     const hit = resolveAnchor(noteDoc, anchor);
     if (hit) ranges.push({ threadId: thread.id, from: hit.from, to: hit.to });
   }
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
-  return { ranges, dots: [], activeThreadId };
+  return { ranges, dots: [], suggestions, activeThreadId };
 }
