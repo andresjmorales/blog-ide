@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEditorPrefs } from "@/components/EditorPrefsContext";
+import { QuickActionsDialog } from "@/components/QuickActionsDialog";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { EditorOverflowMenu, type OverflowItem } from "@/components/EditorOverflowMenu";
 import {
@@ -9,6 +11,7 @@ import {
   actionUserPrompt,
   type AiActionId,
 } from "@/lib/ai/actions";
+import type { CustomAiAction } from "@/lib/ai/customActions";
 import {
   findPatchRange,
   footnoteNotes,
@@ -61,6 +64,8 @@ type Message = {
   selectionText?: string;
   /** Canned action that produced this turn (user) / reply (assistant). */
   actionId?: AiActionId;
+  /** Name of the writer's own quick action that sent this user turn. */
+  customLabel?: string;
   /** Essay images sent with this user turn. */
   imageCount?: number;
   /** Short status under a reply (cut off, images dropped, …). */
@@ -155,6 +160,9 @@ export function AiSidebar({
   const [keysReady, setKeysReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const { prefs, updatePrefs } = useEditorPrefs();
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const closeActions = useCallback(() => setActionsOpen(false), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Send the current essay with every message (fresh snapshot each turn). */
@@ -368,6 +376,7 @@ export function AiSidebar({
   async function runChat(opts: {
     userText: string;
     actionId?: AiActionId;
+    customLabel?: string;
     forceIncludeEssay?: boolean;
     forceScope?: "essay" | "selection";
     /** Thread to continue from (Retry drops the last exchange). */
@@ -407,6 +416,7 @@ export function AiSidebar({
       scope,
       selectionText: selection?.text,
       actionId: opts.actionId,
+      customLabel: opts.customLabel,
       imageCount: images.parts.length || undefined,
     };
     // A reply stopped before its first word is blank; providers reject those.
@@ -558,11 +568,13 @@ export function AiSidebar({
     }
     if (userIndex === -1 || busy) return;
     const last = messages[userIndex];
+    const wasAction = Boolean(last.actionId || last.customLabel);
     void runChat({
       userText: last.content,
       actionId: last.actionId,
-      forceScope: last.actionId ? last.scope : undefined,
-      forceIncludeEssay: last.actionId ? true : undefined,
+      customLabel: last.customLabel,
+      forceScope: wasAction ? last.scope : undefined,
+      forceIncludeEssay: wasAction ? true : undefined,
       base: messages.slice(0, userIndex),
     });
   }
@@ -585,6 +597,16 @@ export function AiSidebar({
       userText: actionUserPrompt(actionId, scope),
       actionId,
       forceScope: scope,
+      forceIncludeEssay: true,
+    });
+  }
+
+  /** Runs on the selection when there is one, like the built-in actions. */
+  async function runCustomAction(action: CustomAiAction) {
+    await runChat({
+      userText: action.prompt,
+      customLabel: action.label,
+      forceScope: resolveScope(true).scope,
       forceIncludeEssay: true,
     });
   }
@@ -883,253 +905,284 @@ export function AiSidebar({
   );
 
   return (
-    <div
-      className="flex h-full min-h-0 flex-col text-sm"
-      onPointerEnter={refreshContext}
-      onFocusCapture={refreshContext}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && busy) {
-          event.preventDefault();
-          abortRef.current?.abort();
-        }
-      }}
-    >
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
-        <button
-          type="button"
-          className={`${chipClass} shrink-0`}
-          disabled={busy || messages.length === 0}
-          onClick={clearChat}
-          title="Start a new conversation"
-        >
-          New chat
-        </button>
-        <label
-          className="ml-auto flex min-w-0 items-center gap-1 text-[0.7rem] text-muted"
-          title={
-            modelOptions.find((option) => option.id === modelId)?.hint ??
-            "Model for this provider"
-          }
-        >
-          <span className="sr-only">Model</span>
-          <select
-            className="min-w-0 max-w-[14rem] rounded border border-border bg-background px-1 py-0.5 text-[0.7rem] text-foreground outline-none focus:border-accent"
-            value={modelId ?? ""}
-            disabled={busy}
-            onChange={(event) => setModel(event.target.value)}
-          >
-            {modelOptions.map((option) => (
-              <option key={option.id} value={option.id} title={option.hint}>
-                {option.label} · {option.hint}
-              </option>
-            ))}
-          </select>
-        </label>
-        <EditorOverflowMenu items={settingsItems} />
-      </div>
-
+    <>
       <div
-        ref={scrollRef}
-        className="flex-1 space-y-3 overflow-y-auto px-3 py-3"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          nearBottomRef.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
-        {messages.length === 0 && (
-          <div className="ai-empty text-xs text-muted">
-            <p className="mb-1.5 font-medium text-foreground">
-              {hasEssay && essayLabel
-                ? `Chat about “${essayLabel}”`
-                : "Ask about your essay, or pick an action below."}
-            </p>
-            <ul className="list-disc space-y-0.5 pl-4">
-              <li>
-                The open essay is always the context: its latest version goes
-                with every message.
-              </li>
-              <li>Select a passage first to focus on just that part.</li>
-              <li>
-                Suggested edits show as before / after cards you can apply one
-                at a time, then undo.
-              </li>
-              <li>
-                Each essay keeps its own chat until you close the tab (a reload
-                keeps it); switching essays switches chats.
-              </li>
-            </ul>
-          </div>
-        )}
-        {messages.map((message) => {
-          const isStreaming = busy && message.id === lastAssistantId;
-          return (
-            <div
-              key={message.id}
-              className={`rounded-md px-2.5 py-2 text-xs leading-relaxed ${
-                message.role === "user"
-                  ? "bg-accent/10 text-foreground"
-                  : "bg-panel text-foreground"
-              }`}
-            >
-              {message.role === "assistant" ? (
-                message.content ? (
-                  <AssistantBody
-                    message={message}
-                    streaming={isStreaming}
-                    canApply={Boolean(onApplyMarkdown) && !isStreaming}
-                    onApplyPatch={(index) => applyPatches(message, [index])}
-                  />
-                ) : (
-                  <ThinkingDots />
-                )
-              ) : (
-                <UserBody message={message} />
-              )}
-              {message.role === "assistant" && message.notice && (
-                <p className="mt-1.5 text-[0.65rem] text-amber-700 dark:text-amber-400">
-                  {message.notice}
-                </p>
-              )}
-              {message.usage && !isStreaming && <UsageLine usage={message.usage} />}
-              {message.role === "assistant" && message.content && !isStreaming && (
-                <AssistantFooter
-                  message={message}
-                  canApply={Boolean(onApplyMarkdown) && !busy}
-                  isLast={message.id === lastAssistantId}
-                  canUndo={undo?.messageId === message.id && !busy}
-                  onCopy={() => void copyText(unwrapMarkdownReply(message.content))}
-                  onRetry={retryLast}
-                  onReview={() => requestApply(message)}
-                  onApplyAll={(indexes) => applyPatches(message, indexes)}
-                  onUndo={undoApply}
-                />
-              )}
-              {pendingApply?.messageId === message.id && reviewPanel}
-            </div>
-          );
-        })}
-        {pendingApply &&
-          !messages.some((m) => m.id === pendingApply.messageId) &&
-          reviewPanel}
-        {error && (
-          <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      <form
-        className="border-t border-border p-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(input);
-        }}
-      >
-        <div
-          className={`ai-context mb-2 ${usingSelection ? "is-selection" : ""}`}
-          title={
-            hasEssay
-              ? "The open essay goes with every message; a selection narrows the focus"
-              : "Open an essay to chat about it"
+        className="flex h-full min-h-0 flex-col text-sm"
+        onPointerEnter={refreshContext}
+        onFocusCapture={refreshContext}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && busy) {
+            event.preventDefault();
+            abortRef.current?.abort();
           }
-        >
-          <span className="ai-context-label">Context</span>
-          <span className="truncate">{contextLabel}</span>
+        }}
+      >
+        <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
+          <button
+            type="button"
+            className={`${chipClass} shrink-0`}
+            disabled={busy || messages.length === 0}
+            onClick={clearChat}
+            title="Start a new conversation"
+          >
+            New chat
+          </button>
+          <label
+            className="ml-auto flex min-w-0 items-center gap-1 text-[0.7rem] text-muted"
+            title={
+              modelOptions.find((option) => option.id === modelId)?.hint ??
+              "Model for this provider"
+            }
+          >
+            <span className="sr-only">Model</span>
+            <select
+              className="min-w-0 max-w-[14rem] rounded border border-border bg-background px-1 py-0.5 text-[0.7rem] text-foreground outline-none focus:border-accent"
+              value={modelId ?? ""}
+              disabled={busy}
+              onChange={(event) => setModel(event.target.value)}
+            >
+              {modelOptions.map((option) => (
+                <option key={option.id} value={option.id} title={option.hint}>
+                  {option.label} · {option.hint}
+                </option>
+              ))}
+            </select>
+          </label>
+          <EditorOverflowMenu items={settingsItems} />
         </div>
-        <div className="mb-2 flex flex-wrap items-center gap-1">
-          {AI_ACTIONS.map((action) => (
+
+        <div
+          ref={scrollRef}
+          className="flex-1 space-y-3 overflow-y-auto px-3 py-3"
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            nearBottomRef.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
+        >
+          {messages.length === 0 && (
+            <div className="ai-empty text-xs text-muted">
+              <p className="mb-1.5 font-medium text-foreground">
+                {hasEssay && essayLabel
+                  ? `Chat about “${essayLabel}”`
+                  : "Ask about your essay, or pick an action below."}
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                <li>
+                  The open essay is always the context: its latest version goes
+                  with every message.
+                </li>
+                <li>Select a passage first to focus on just that part.</li>
+                <li>
+                  Suggested edits show as before / after cards you can apply one
+                  at a time, then undo.
+                </li>
+                <li>
+                  Each essay keeps its own chat until you close the tab (a reload
+                  keeps it); switching essays switches chats.
+                </li>
+              </ul>
+            </div>
+          )}
+          {messages.map((message) => {
+            const isStreaming = busy && message.id === lastAssistantId;
+            return (
+              <div
+                key={message.id}
+                className={`rounded-md px-2.5 py-2 text-xs leading-relaxed ${
+                  message.role === "user"
+                    ? "bg-accent/10 text-foreground"
+                    : "bg-panel text-foreground"
+                }`}
+              >
+                {message.role === "assistant" ? (
+                  message.content ? (
+                    <AssistantBody
+                      message={message}
+                      streaming={isStreaming}
+                      canApply={Boolean(onApplyMarkdown) && !isStreaming}
+                      onApplyPatch={(index) => applyPatches(message, [index])}
+                    />
+                  ) : (
+                    <ThinkingDots />
+                  )
+                ) : (
+                  <UserBody message={message} />
+                )}
+                {message.role === "assistant" && message.notice && (
+                  <p className="mt-1.5 text-[0.65rem] text-amber-700 dark:text-amber-400">
+                    {message.notice}
+                  </p>
+                )}
+                {message.usage && !isStreaming && <UsageLine usage={message.usage} />}
+                {message.role === "assistant" && message.content && !isStreaming && (
+                  <AssistantFooter
+                    message={message}
+                    canApply={Boolean(onApplyMarkdown) && !busy}
+                    isLast={message.id === lastAssistantId}
+                    canUndo={undo?.messageId === message.id && !busy}
+                    onCopy={() => void copyText(unwrapMarkdownReply(message.content))}
+                    onRetry={retryLast}
+                    onReview={() => requestApply(message)}
+                    onApplyAll={(indexes) => applyPatches(message, indexes)}
+                    onUndo={undoApply}
+                  />
+                )}
+                {pendingApply?.messageId === message.id && reviewPanel}
+              </div>
+            );
+          })}
+          {pendingApply &&
+            !messages.some((m) => m.id === pendingApply.messageId) &&
+            reviewPanel}
+          {error && (
+            <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <form
+          className="border-t border-border p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send(input);
+          }}
+        >
+          <div
+            className={`ai-context mb-2 ${usingSelection ? "is-selection" : ""}`}
+            title={
+              hasEssay
+                ? "The open essay goes with every message; a selection narrows the focus"
+                : "Open an essay to chat about it"
+            }
+          >
+            <span className="ai-context-label">Context</span>
+            <span className="truncate">{contextLabel}</span>
+          </div>
+          <div className="mb-2 flex flex-wrap items-center gap-1">
+            {AI_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                disabled={busy || (!hasEssay && action.id !== "critique")}
+                title={action.title}
+                onClick={() => void runAction(action.id)}
+                className={chipClass}
+              >
+                {action.label}
+              </button>
+            ))}
+            {prefs.aiActions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                disabled={busy || !hasEssay}
+                title={action.prompt}
+                onClick={() => void runCustomAction(action)}
+                className={chipClass}
+              >
+                {action.label}
+              </button>
+            ))}
             <button
-              key={action.id}
               type="button"
-              disabled={busy || (!hasEssay && action.id !== "critique")}
-              title={action.title}
-              onClick={() => void runAction(action.id)}
+              title="Add or edit your own quick actions"
+              aria-label="Add or edit your own quick actions"
+              onClick={() => setActionsOpen(true)}
               className={chipClass}
             >
-              {action.label}
+              +
             </button>
-          ))}
-        </div>
-        <textarea
-          ref={textareaRef}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          rows={2}
-          placeholder={
-            usingSelection
-              ? "Ask about the selection…"
-              : includeEssay && hasEssay
-                ? "Ask about this essay…"
-                : "Message the assistant…"
-          }
-          className="ai-composer mb-2 w-full resize-none rounded border border-border bg-background px-2.5 py-2 text-xs outline-none focus:border-accent"
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void send(input);
+          </div>
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            rows={2}
+            placeholder={
+              usingSelection
+                ? "Ask about the selection…"
+                : includeEssay && hasEssay
+                  ? "Ask about this essay…"
+                  : "Message the assistant…"
             }
-          }}
+            className="ai-composer mb-2 w-full resize-none rounded border border-border bg-background px-2.5 py-2 text-xs outline-none focus:border-accent"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void send(input);
+              }
+            }}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <ContextToggle
+                label="Selection"
+                title={
+                  hasEssay
+                    ? "When a passage is selected, focus on it (the essay still goes along as background)"
+                    : "Open an essay to use selection context"
+                }
+                checked={preferSelection && hasEssay}
+                disabled={!hasEssay}
+                onChange={setPreferSelection}
+              />
+              <ContextToggle
+                label="Essay"
+                title={
+                  hasEssay
+                    ? "Send the current version of the essay with every message"
+                    : "Open an essay to attach it"
+                }
+                checked={includeEssay && hasEssay}
+                disabled={!hasEssay}
+                onChange={setIncludeEssay}
+              />
+              <ContextToggle
+                label="Images"
+                title={
+                  hasEssay
+                    ? "Also send the essay's images (public https images, up to 8) so the model can see them. Costs more tokens."
+                    : "Open an essay to send its images"
+                }
+                checked={includeImages && hasEssay}
+                disabled={!hasEssay}
+                onChange={setIncludeImages}
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {busy ? (
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1.5 text-xs text-muted hover:border-accent hover:text-accent"
+                  onClick={() => abortRef.current?.abort()}
+                  title="Stop (Esc)"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                  title="Send (Enter) · new line (Shift+Enter)"
+                >
+                  Send
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+      {/* Outside the panel, whose Escape stops a running reply. */}
+      {actionsOpen && (
+        <QuickActionsDialog
+          actions={prefs.aiActions}
+          onChange={(aiActions) => updatePrefs({ aiActions })}
+          onClose={closeActions}
         />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <ContextToggle
-              label="Selection"
-              title={
-                hasEssay
-                  ? "When a passage is selected, focus on it (the essay still goes along as background)"
-                  : "Open an essay to use selection context"
-              }
-              checked={preferSelection && hasEssay}
-              disabled={!hasEssay}
-              onChange={setPreferSelection}
-            />
-            <ContextToggle
-              label="Essay"
-              title={
-                hasEssay
-                  ? "Send the current version of the essay with every message"
-                  : "Open an essay to attach it"
-              }
-              checked={includeEssay && hasEssay}
-              disabled={!hasEssay}
-              onChange={setIncludeEssay}
-            />
-            <ContextToggle
-              label="Images"
-              title={
-                hasEssay
-                  ? "Also send the essay's images (public https images, up to 8) so the model can see them. Costs more tokens."
-                  : "Open an essay to send its images"
-              }
-              checked={includeImages && hasEssay}
-              disabled={!hasEssay}
-              onChange={setIncludeImages}
-            />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {busy ? (
-              <button
-                type="button"
-                className="rounded border border-border px-3 py-1.5 text-xs text-muted hover:border-accent hover:text-accent"
-                onClick={() => abortRef.current?.abort()}
-                title="Stop (Esc)"
-              >
-                Stop
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!input.trim()}
-                className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
-                title="Send (Enter) · new line (Shift+Enter)"
-              >
-                Send
-              </button>
-            )}
-          </div>
-        </div>
-      </form>
-    </div>
+      )}
+    </>
   );
 }
 
@@ -1199,8 +1252,8 @@ function UserBody({ message }: { message: Message }) {
       : null;
   return (
     <div>
-      {action ? (
-        <div className="font-medium">{action.label}</div>
+      {action || message.customLabel ? (
+        <div className="font-medium">{action?.label ?? message.customLabel}</div>
       ) : (
         <div className="whitespace-pre-wrap">{message.content}</div>
       )}

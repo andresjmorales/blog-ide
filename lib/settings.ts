@@ -3,6 +3,7 @@ import { getClientUser } from "@/lib/supabase/currentUser";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { normalizeHarperDictionary } from "@/lib/editor/harper/dictionary";
 import { normalizeHarperDisabledKinds } from "@/lib/editor/harper/kinds";
+import { normalizeCustomActions, type CustomAiAction } from "@/lib/ai/customActions";
 import type { MobileStartSurface } from "@/lib/mobile/surface";
 import {
   DEFAULT_PANEL_LAYOUT,
@@ -120,6 +121,8 @@ export type EditorPrefs = {
    * absolute URLs on copy, export, and publish. Empty = leave them as-is.
    */
   siteUrl?: string;
+  /** The writer's own AI assistant quick actions. */
+  aiActions?: CustomAiAction[];
 };
 
 export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
@@ -154,6 +157,7 @@ export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
   harperDictionary: [],
   toolbarLayout: DEFAULT_TOOLBAR_LAYOUT,
   siteUrl: "",
+  aiActions: [],
 };
 
 const LOCAL_KEY = "blogide.editorPrefs";
@@ -221,6 +225,7 @@ export function mergePrefs(partial: EditorPrefs = {}): Required<EditorPrefs> {
       partial.toolbarLayout ?? merged.toolbarLayout
     ),
     siteUrl: normalizeSiteUrl(merged.siteUrl),
+    aiActions: normalizeCustomActions(merged.aiActions),
   };
 }
 
