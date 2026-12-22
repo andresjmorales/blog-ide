@@ -91,6 +91,12 @@ markdown.
   comes from the cached tree index, re-read on tab focus at most once a
   minute) and a "pull first?" prompt before a push would overwrite commits
   BlogIDE never pulled (`lib/github/remoteAhead.ts`).
+  Automatic backup (`lib/github/autoBackup.ts`, off by default, per browser
+  because the token is) runs the same push while the app is open: 3 minutes
+  after the last cloud save, at most every 10 minutes, one tab at a time. It
+  sends cloud copies only and skips, then reports, whatever a manual push
+  would ask about. `expectedShas` makes a commit that lands between the check
+  and the push win.
   Pull never creates a workspace node. Mapping badges in Files reflect whether
   the GitHub path still exists; same-name Files entries and GitHub extras
   under a mapped folder are called out so a `git mv` is not mistaken for a

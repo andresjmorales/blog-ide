@@ -49,6 +49,7 @@ import { EditorPrefsProvider } from "@/components/EditorPrefsContext";
 import { DocumentSessionProvider } from "@/components/DocumentSessionContext";
 import { FileExplorer } from "@/components/FileExplorer";
 import { UploadStatusBar } from "@/components/UploadStatusBar";
+import { useGithubAutoBackup } from "@/components/useGithubAutoBackup";
 import { GitHubMapDialog } from "@/components/GitHubMapDialog";
 import { VaultCreateDialog } from "@/components/VaultCreateDialog";
 import { VaultUnlockDialog } from "@/components/VaultUnlockDialog";
@@ -777,6 +778,9 @@ function AppShellContent({
     }, 80);
     return () => window.clearTimeout(timer);
   }, [previewMode, nodes, githubEpoch, refreshGithubStatuses]);
+
+  const bumpGithubEpoch = useCallback(() => setGithubEpoch((value) => value + 1), []);
+  useGithubAutoBackup(!previewMode, bumpGithubEpoch);
 
   // Commits made outside BlogIDE: re-read GitHub when the tab comes back
   // into focus (at most once a minute) so the "new on GitHub" badge shows.

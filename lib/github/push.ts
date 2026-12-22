@@ -4,7 +4,7 @@ import {
 } from "@/lib/assets/uploadStatus";
 import { getLocalDoc } from "@/lib/db/indexed";
 import { githubErrorCopy, fetchGithubTreeIndex, githubRepoIsPrivate, pushFilesToGithub } from "@/lib/github/client";
-import { buildGithubPushPlans } from "@/lib/github/files";
+import { buildGithubPushPlans, type GithubTarget } from "@/lib/github/files";
 import {
   assertSafeGithubPushFiles,
   inspectPushFiles,
@@ -42,13 +42,20 @@ export async function collectGithubDocumentBodies(
     const local = await getLocalDoc(node.id);
     const markdown = local?.dirty
       ? local.markdown
-      : (remote.get(node.id) ?? local?.markdown ?? "");
-    bodies.set(node.id, markdown);
+      : (remote.get(node.id) ?? local?.markdown);
+    if (markdown != null) bodies.set(node.id, markdown);
   }
   return bodies;
 }
 
-async function prepareGithubPush(scope: "workspace" | { nodeId: string }) {
+/**
+ * `unattended` is for automatic backup: only what is saved in the cloud, and
+ * a locked vault is left out instead of being an error.
+ */
+export async function prepareGithubPush(
+  scope: "workspace" | { nodeId: string },
+  options?: { unattended?: boolean }
+) {
   const token = loadGithubToken();
   if (!token) {
     throw new Error(
@@ -59,15 +66,18 @@ async function prepareGithubPush(scope: "workspace" | { nodeId: string }) {
     loadGithubSettings(),
     listWorkspaceNodes(),
   ]);
-  const includeVault = loadGithubIncludeVault();
   const vault = getVaultNode(nodes);
   const keys = getVaultKeys();
+  const includeVault =
+    loadGithubIncludeVault() && !(options?.unattended && vault && !keys);
   if (includeVault && vault && !keys) {
     throw new Error("Unlock the vault before pushing vault essays.");
   }
   const names = keys ? await decryptTreeNames(nodes, keys.dek) : new Map();
   const displayNodes = nodesWithDisplayNames(nodes, names);
-  const bodies = await collectGithubDocumentBodies(displayNodes);
+  const bodies = options?.unattended
+    ? await listAllDocumentBodies()
+    : await collectGithubDocumentBodies(displayNodes);
   const plans = buildGithubPushPlans({
     nodes: displayNodes,
     bodies,
@@ -78,6 +88,10 @@ async function prepareGithubPush(scope: "workspace" | { nodeId: string }) {
     scope,
     includeVault,
   });
+  // No body means it couldn't be read, not that the essay is empty.
+  for (const plan of plans) {
+    plan.files = plan.files.filter((file) => !file.nodeId || bodies.has(file.nodeId));
+  }
   if (includeVault && vault) {
     const vaultIds = vaultSubtreeIds(nodes, vault.id);
     const usesVault = plans.some((plan) =>
@@ -95,6 +109,37 @@ async function prepareGithubPush(scope: "workspace" | { nodeId: string }) {
     }
   }
   return { token, settings, nodes: displayNodes, plans };
+}
+
+/** Commit one repo's files and remember what GitHub now has. */
+export async function pushGithubPlan(
+  token: string,
+  plan: GithubTarget,
+  expectedShas?: Map<string, string | undefined>
+): Promise<GithubPushResult> {
+  const result = await pushFilesToGithub({
+    token,
+    repo: plan.repo,
+    branch: plan.branch,
+    files: plan.files,
+    message: (changed) => githubPushCommitMessage(changed),
+    expectedShas,
+  });
+  // GitHub now has exactly these bodies: the next pull's merge base.
+  const synced = [];
+  for (const file of plan.files) {
+    const path = file.path.replace(/^\/+/, "");
+    if (!file.nodeId || result.leftAlone?.includes(path)) continue;
+    synced.push({
+      nodeId: file.nodeId,
+      repo: plan.repo,
+      branch: plan.branch,
+      path,
+      blobSha: await gitBlobSha(file.content),
+    });
+  }
+  recordGithubSyncBases(synced);
+  return result;
 }
 
 export async function pushWorkspaceToGithub(input: {
@@ -125,27 +170,7 @@ export async function pushWorkspaceToGithub(input: {
         branch: plan.branch,
       });
       assertSafeGithubPushFiles(plan.files, index);
-      const result = await pushFilesToGithub({
-        token,
-        repo: plan.repo,
-        branch: plan.branch,
-        files: plan.files,
-        message: (changed) => githubPushCommitMessage(changed),
-      });
-      results.push(result);
-      // GitHub now has exactly these bodies: the next pull's merge base.
-      const synced = [];
-      for (const file of plan.files) {
-        if (!file.nodeId) continue;
-        synced.push({
-          nodeId: file.nodeId,
-          repo: plan.repo,
-          branch: plan.branch,
-          path: file.path.replace(/^\/+/, ""),
-          blobSha: await gitBlobSha(file.content),
-        });
-      }
-      recordGithubSyncBases(synced);
+      results.push(await pushGithubPlan(token, plan));
     } catch (error) {
       throw new Error(githubErrorCopy(error));
     }

@@ -23,6 +23,7 @@ import {
   saveGithubToken,
 } from "@/lib/github/token";
 import type { GithubMapStatus, GithubRemoteSettings, GithubSyncMap } from "@/lib/github/types";
+import { GithubAutoBackupField } from "@/components/GithubAutoBackupField";
 import { GitHubMapDialog } from "@/components/GitHubMapDialog";
 import { GithubMark } from "@/components/icons";
 import { SettingsInfo } from "@/components/SettingsInfo";
@@ -249,6 +250,8 @@ export function GitHubSettingsSection({
             />
           </label>
           <p className="settings-help">{VAULT_GITHUB_INCLUDE}</p>
+
+          <GithubAutoBackupField hasToken={Boolean(savedToken)} />
 
           <h4 className="settings-section-subhead">
             Folder maps
