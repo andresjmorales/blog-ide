@@ -8,6 +8,7 @@ import { listGithubMapNodes } from "@/lib/github/files";
 import { invalidateGithubTreeCache } from "@/lib/github/client";
 import {
   collectGithubDocumentBodies,
+  GITHUB_PUSH_TOAST,
   inspectGithubPush,
   pushWorkspaceToGithubWithStatus,
   showGithubPushToast,
@@ -220,7 +221,7 @@ export function useGithubBackup({
       }
       await actuallyPush(scope);
     } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
+      showErrorToast(error, "Could not push to GitHub.", GITHUB_PUSH_TOAST);
     }
   }
 
@@ -230,7 +231,7 @@ export function useGithubBackup({
       setPushWarnOpen(false);
       await actuallyPush(pushScope);
     } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
+      showErrorToast(error, "Could not push to GitHub.", GITHUB_PUSH_TOAST);
     } finally {
       setPushBusy(false);
     }
@@ -247,7 +248,7 @@ export function useGithubBackup({
       setPushWarnOpen(false);
       await actuallyPush(pushScope);
     } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
+      showErrorToast(error, "Could not push to GitHub.", GITHUB_PUSH_TOAST);
     } finally {
       setPushBusy(false);
     }

@@ -3,12 +3,7 @@
  * lines, so a line diff alone marks the whole paragraph as changed; this
  * highlights the words that actually moved.
  */
-import {
-  compactDiff,
-  groupFootnoteRenumbers,
-  unifiedLineDiff,
-  type FootnoteRenumberRow,
-} from "@/lib/markdown/diff";
+import { compactDiff, unifiedLineDiff, type DiffLine } from "@/lib/markdown/diff";
 
 export type WordSegment = {
   type: "same" | "add" | "remove";
@@ -17,8 +12,7 @@ export type WordSegment = {
 
 export type ReviewRow =
   | { type: "context"; text: string }
-  | { type: "change"; segments: WordSegment[] }
-  | FootnoteRenumberRow;
+  | { type: "change"; segments: WordSegment[] };
 
 /** Past this token-grid size, fall back to whole remove + add. */
 const MAX_GRID = 400_000;
@@ -187,14 +181,15 @@ function rawWordDiff(before: string, after: string): WordSegment[] {
 export function reviewDiff(
   before: string,
   after: string,
-  context = 1,
-  options: { foldFootnoteRenumbers?: boolean } = {}
+  context = 1
 ): ReviewRow[] {
+  return reviewRows(unifiedLineDiff(before, after), context);
+}
+
+/** The same rows from a line diff the caller already has. */
+export function reviewRows(diff: DiffLine[], context = 1): ReviewRow[] {
   // Paragraphs are separated by blank lines, so `context` counts paragraphs.
-  const compact = compactDiff(unifiedLineDiff(before, after), context * 2);
-  const lines = options.foldFootnoteRenumbers
-    ? groupFootnoteRenumbers(compact)
-    : compact;
+  const lines = compactDiff(diff, context * 2);
   const rows: ReviewRow[] = [];
   let removed: string[] = [];
   let added: string[] = [];
@@ -208,10 +203,7 @@ export function reviewDiff(
     added = [];
   };
   for (const line of lines) {
-    if (line.type === "renumber") {
-      flush();
-      rows.push(line);
-    } else if (line.type === "remove") removed.push(line.text);
+    if (line.type === "remove") removed.push(line.text);
     else if (line.type === "add") added.push(line.text);
     else {
       flush();

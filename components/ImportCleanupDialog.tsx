@@ -24,7 +24,7 @@ type State =
 const secondaryButton =
   "rounded border border-border px-3 py-1.5 text-xs hover:border-accent hover:text-accent";
 const primaryButton =
-  "rounded bg-accent px-3 py-1.5 text-xs font-medium text-white";
+  "rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground";
 
 /**
  * AI cleanup of a messy paste. The model rewrites the whole document, so the

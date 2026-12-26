@@ -12,10 +12,14 @@ export type DiffLine = {
 /** Past this many LCS cells, the changed middle is shown as remove + add. */
 const MAX_LCS_CELLS = 4_000_000;
 
-export function unifiedLineDiff(before: string, after: string): DiffLine[] {
-  const a = before.replace(/\r\n/g, "\n").split("\n");
-  const b = after.replace(/\r\n/g, "\n").split("\n");
+/** One aligned step: a kept pair, or a line only one side has. */
+type LineStep =
+  | { type: "context"; a: number; b: number }
+  | { type: "remove"; a: number }
+  | { type: "add"; b: number };
 
+/** Align two files by line. Lines match when their keys are equal. */
+function alignLines(a: string[], b: string[]): LineStep[] {
   // Shared head / tail never need the LCS table (most edits are local).
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) {
@@ -28,14 +32,14 @@ export function unifiedLineDiff(before: string, after: string): DiffLine[] {
     endB -= 1;
   }
 
-  const lines: DiffLine[] = [];
-  for (let k = 0; k < start; k += 1) lines.push({ type: "context", text: a[k] });
+  const steps: LineStep[] = [];
+  for (let k = 0; k < start; k += 1) steps.push({ type: "context", a: k, b: k });
 
   const n = endA - start;
   const m = endB - start;
   if (n * m > MAX_LCS_CELLS) {
-    for (let k = start; k < endA; k += 1) lines.push({ type: "remove", text: a[k] });
-    for (let k = start; k < endB; k += 1) lines.push({ type: "add", text: b[k] });
+    for (let k = start; k < endA; k += 1) steps.push({ type: "remove", a: k });
+    for (let k = start; k < endB; k += 1) steps.push({ type: "add", b: k });
   } else {
     // Flat typed array: far lighter than number[][] for long essays.
     const width = m + 1;
@@ -52,23 +56,39 @@ export function unifiedLineDiff(before: string, after: string): DiffLine[] {
     let j = 0;
     while (i < n && j < m) {
       if (a[start + i] === b[start + j]) {
-        lines.push({ type: "context", text: a[start + i] });
+        steps.push({ type: "context", a: start + i, b: start + j });
         i += 1;
         j += 1;
       } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
-        lines.push({ type: "remove", text: a[start + i] });
+        steps.push({ type: "remove", a: start + i });
         i += 1;
       } else {
-        lines.push({ type: "add", text: b[start + j] });
+        steps.push({ type: "add", b: start + j });
         j += 1;
       }
     }
-    while (i < n) lines.push({ type: "remove", text: a[start + i++] });
-    while (j < m) lines.push({ type: "add", text: b[start + j++] });
+    while (i < n) steps.push({ type: "remove", a: start + i++ });
+    while (j < m) steps.push({ type: "add", b: start + j++ });
   }
 
-  for (let k = endA; k < a.length; k += 1) lines.push({ type: "context", text: a[k] });
-  return lines;
+  for (let k = 0; endA + k < a.length; k += 1) {
+    steps.push({ type: "context", a: endA + k, b: endB + k });
+  }
+  return steps;
+}
+
+function splitLines(text: string): string[] {
+  return text.replace(/\r\n/g, "\n").split("\n");
+}
+
+export function unifiedLineDiff(before: string, after: string): DiffLine[] {
+  const a = splitLines(before);
+  const b = splitLines(after);
+  return alignLines(a, b).map((step) =>
+    step.type === "add"
+      ? { type: "add", text: b[step.b] }
+      : { type: step.type, text: a[step.a] }
+  );
 }
 
 /** Collapse pure-context runs so the panel stays readable. */
@@ -100,94 +120,93 @@ export function compactDiff(lines: DiffLine[], context = 2): DiffLine[] {
 /** A footnote label that changed between the two sides of a line. */
 export type FootnoteRelabel = { from: string; to: string };
 
-/** A removed + added line that differ only in footnote labels. */
-export type FootnoteRenumberRow = {
-  type: "renumber";
+/** A line whose only change is its footnote labels. */
+export type FootnoteRenumber = {
   before: string;
   after: string;
   labels: FootnoteRelabel[];
 };
 
-export type DiffRow = DiffLine | FootnoteRenumberRow;
-
-/** "[^67] → [^76]" (first few) for a folded footnote renumber. */
-export function relabelSummary(labels: FootnoteRelabel[]): string {
-  const shown = labels
-    .slice(0, 3)
-    .map(({ from, to }) => `[^${from}] → [^${to}]`)
-    .join(", ");
-  return labels.length > 3 ? `${shown}, …` : shown;
-}
+/** A diff with its footnote-renumber-only lines taken out and listed apart. */
+export type FoldedDiff = {
+  lines: DiffLine[];
+  renumbers: FootnoteRenumber[];
+};
 
 const FOOTNOTE_LABEL = /\[\^([^\]\s]+)\]/g;
 
-/**
- * The relabelled footnotes when `before` and `after` are the same text apart
- * from `[^label]` references (or a `[^label]:` definition), else null.
- */
-export function footnoteRelabels(
-  before: string,
-  after: string
-): FootnoteRelabel[] | null {
-  if (before === after) return null;
-  const strip = (text: string) => text.replace(FOOTNOTE_LABEL, "[^]");
-  if (strip(before) !== strip(after)) return null;
-  const from = [...before.matchAll(FOOTNOTE_LABEL)].map((m) => m[1]);
+const withoutLabels = (line: string) => line.replace(FOOTNOTE_LABEL, "[^]");
+
+/** Labels that differ between two lines that are otherwise the same text. */
+function relabels(before: string, after: string): FootnoteRelabel[] {
   const to = [...after.matchAll(FOOTNOTE_LABEL)].map((m) => m[1]);
-  const labels: FootnoteRelabel[] = [];
-  from.forEach((label, index) => {
-    if (label !== to[index]) labels.push({ from: label, to: to[index] });
-  });
-  return labels.length > 0 ? labels : null;
+  return [...before.matchAll(FOOTNOTE_LABEL)]
+    .map((m, index) => ({ from: m[1], to: to[index] }))
+    .filter((label) => label.from !== label.to);
 }
 
 /**
- * Pairs each removed line with a later added line of the same change run
- * when the two differ only in footnote numbers (a renumber, not an edit),
- * so views can fold that pair into one row. Nothing else is touched.
+ * "9 footnotes renumbered" plus the first and last relabel, for one folded
+ * row. Counts footnotes, not lines: a reference and its note are one change.
  */
-export function groupFootnoteRenumbers(lines: DiffLine[]): DiffRow[] {
-  const out: DiffRow[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    if (lines[index].type === "context") {
-      out.push(lines[index]);
-      index += 1;
-      continue;
-    }
-    let end = index;
-    while (end < lines.length && lines[end].type !== "context") end += 1;
-    const run = lines.slice(index, end);
-    const pairs = new Map<number, { add: number; labels: FootnoteRelabel[] }>();
-    const used = new Set<number>();
-    let after = 0;
-    run.forEach((line, i) => {
-      if (line.type !== "remove") return;
-      for (let j = Math.max(after, i + 1); j < run.length; j += 1) {
-        if (run[j].type !== "add" || used.has(j)) continue;
-        const labels = footnoteRelabels(line.text, run[j].text);
-        if (!labels) continue;
-        pairs.set(i, { add: j, labels });
-        used.add(j);
-        after = j + 1;
-        break;
-      }
-    });
-    run.forEach((line, i) => {
-      if (used.has(i)) return;
-      const pair = pairs.get(i);
-      out.push(
-        pair
-          ? {
-              type: "renumber",
-              before: line.text,
-              after: run[pair.add].text,
-              labels: pair.labels,
-            }
-          : line
-      );
-    });
-    index = end;
+export function renumberSummary(renumbers: FootnoteRenumber[]): {
+  count: string;
+  range: string;
+} {
+  const labels = new Map<string, FootnoteRelabel>();
+  for (const { labels: changed } of renumbers) {
+    for (const label of changed) labels.set(`${label.from} ${label.to}`, label);
   }
-  return out;
+  const all = [...labels.values()];
+  const show = ({ from, to }: FootnoteRelabel) => `[^${from}] → [^${to}]`;
+  const range =
+    all.length > 2
+      ? `${show(all[0])} … ${show(all[all.length - 1])}`
+      : all.map(show).join(", ");
+  return {
+    count: `${all.length} footnote${all.length === 1 ? "" : "s"} renumbered`,
+    range,
+  };
+}
+
+/**
+ * Line diff that ignores footnote numbers and lists the renumbered lines
+ * apart, so views can fold them all into one row. Aligning without the
+ * numbers matters: one new footnote shifts every later one, and comparing
+ * those lines as written leaves only blank lines to line the files up by.
+ * A renumbered line stays in `lines` as plain context.
+ */
+export function foldedLineDiff(before: string, after: string): FoldedDiff {
+  const a = splitLines(before);
+  const b = splitLines(after);
+  const lines: DiffLine[] = [];
+  const renumbers: FootnoteRenumber[] = [];
+  for (const step of alignLines(a.map(withoutLabels), b.map(withoutLabels))) {
+    if (step.type === "remove") lines.push({ type: "remove", text: a[step.a] });
+    else if (step.type === "add") lines.push({ type: "add", text: b[step.b] });
+    else {
+      const [from, to] = [a[step.a], b[step.b]];
+      if (from !== to) {
+        renumbers.push({ before: from, after: to, labels: relabels(from, to) });
+      }
+      lines.push({ type: "context", text: to });
+    }
+  }
+  return { lines, renumbers };
+}
+
+export const EMPTY_DIFF: FoldedDiff = { lines: [], renumbers: [] };
+
+/** Folded, compacted line diff: what LineDiffRows shows. */
+export function reviewLineDiff(
+  before: string,
+  after: string,
+  context = 3
+): FoldedDiff {
+  const { lines, renumbers } = foldedLineDiff(before, after);
+  return { lines: compactDiff(lines, context), renumbers };
+}
+
+export function isEmptyDiff(diff: FoldedDiff): boolean {
+  return diff.lines.length === 0 && diff.renumbers.length === 0;
 }

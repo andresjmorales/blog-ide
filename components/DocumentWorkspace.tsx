@@ -45,7 +45,7 @@ import {
   refreshComments,
 } from "@/lib/comments/store";
 import { DiffViewer, LineDiffRows } from "@/components/DiffViewer";
-import { compactDiff, unifiedLineDiff } from "@/lib/markdown/diff";
+import { EMPTY_DIFF, isEmptyDiff, reviewLineDiff } from "@/lib/markdown/diff";
 import {
   isLossy,
   normalize,
@@ -134,6 +134,7 @@ import {
   exportMarkdownAsPdf,
 } from "@/lib/pandoc/client";
 import {
+  GITHUB_PUSH_TOAST,
   pushWorkspaceToGithubWithStatus,
   showGithubPushToast,
 } from "@/lib/github/push";
@@ -145,20 +146,19 @@ import {
   formatConflictTimestamp,
   type ConflictPresentation,
 } from "@/lib/workspace/conflicts";
+import { guardLeave, type LeaveGuard } from "@/lib/ui/leaveGuard";
 import { VAULT_SERVER_FEATURE_REASON } from "@/lib/vault/copy";
 import { isVaultNamePlaceholder } from "@/lib/vault/names";
 
 /**
- * Browser "Leave site?" prompt, armed only while a draft exists that has not
- * reached IndexedDB yet (a sub-second window after typing, or longer if the
- * local write is failing). Added/removed on demand so an idle page keeps its
- * back/forward-cache eligibility.
+ * Held only while a draft exists that has not reached IndexedDB yet (a
+ * sub-second window after typing, or longer if the local write is failing).
  */
-function warnUnsavedDraft(event: BeforeUnloadEvent) {
-  event.preventDefault();
-  // Legacy browsers only show the prompt when returnValue is set.
-  event.returnValue = "";
-}
+const UNSAVED_DRAFT: LeaveGuard = {
+  writing: true,
+  reason: () =>
+    "Your latest changes were still being saved on this device. That usually takes about a second.",
+};
 
 const SAMPLE_DOC = `---
 title: Welcome to BlogIDE
@@ -590,16 +590,21 @@ export function DocumentWorkspace({
     if (isMarkdownCanonical(mode)) onDeletedFootnotesChange([]);
   }, [mode, onDeletedFootnotesChange]);
 
+  const releaseUnloadGuardRef = useRef<(() => void) | null>(null);
   const syncUnloadGuard = useCallback(() => {
     if (pendingLocalRef.current || localWritesInFlightRef.current > 0) {
-      window.addEventListener("beforeunload", warnUnsavedDraft);
+      releaseUnloadGuardRef.current ??= guardLeave({ ...UNSAVED_DRAFT });
     } else {
-      window.removeEventListener("beforeunload", warnUnsavedDraft);
+      releaseUnloadGuardRef.current?.();
+      releaseUnloadGuardRef.current = null;
     }
   }, []);
 
   useEffect(
-    () => () => window.removeEventListener("beforeunload", warnUnsavedDraft),
+    () => () => {
+      releaseUnloadGuardRef.current?.();
+      releaseUnloadGuardRef.current = null;
+    },
     []
   );
 
@@ -1681,14 +1686,11 @@ export function DocumentWorkspace({
     () => mode === "source" && isLossy(sourceText),
     [mode, sourceText]
   );
-  const lossyDiffLines = useMemo(
+  const lossyDiff = useMemo(
     () =>
       sourceLossy && lossyDiffOpen
-        ? compactDiff(
-            unifiedLineDiff(sourceText, previewRoundTrip(sourceText)),
-            2
-          )
-        : [],
+        ? reviewLineDiff(sourceText, previewRoundTrip(sourceText), 2)
+        : EMPTY_DIFF,
     [sourceLossy, lossyDiffOpen, sourceText]
   );
 
@@ -1836,7 +1838,7 @@ export function DocumentWorkspace({
       });
       showGithubPushToast(results);
     } catch (error) {
-      showErrorToast(error, "Could not push to GitHub.", "github-push");
+      showErrorToast(error, "Could not push to GitHub.", GITHUB_PUSH_TOAST);
     }
   }
 
@@ -2293,13 +2295,13 @@ export function DocumentWorkspace({
             </div>
             {lossyDiffOpen && (
               <div className="mt-2">
-                {lossyDiffLines.length === 0 ? (
+                {isEmptyDiff(lossyDiff) ? (
                   <p className="text-xs text-muted">
                     No line-level changes detected.
                   </p>
                 ) : (
                   <DiffViewer title="Rich-text normalization">
-                    <LineDiffRows lines={lossyDiffLines} />
+                    <LineDiffRows diff={lossyDiff} />
                   </DiffViewer>
                 )}
               </div>

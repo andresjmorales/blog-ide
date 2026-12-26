@@ -18,7 +18,8 @@ import {
 import type { AnyExtension } from "@tiptap/core";
 import { createExtensions } from "@/lib/editor/extensions";
 import { isLossy, parseBody, previewRoundTrip } from "@/lib/markdown/pipeline";
-import { compactDiff, unifiedLineDiff } from "@/lib/markdown/diff";
+import { DiffViewer, LineDiffRows } from "@/components/DiffViewer";
+import { EMPTY_DIFF, isEmptyDiff, reviewLineDiff } from "@/lib/markdown/diff";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import {
   fileNameToTitle,
@@ -234,11 +235,11 @@ export function MarkdownSplitView({
     [previewMd, documentName]
   );
   const lossy = useMemo(() => isLossy(previewMd), [previewMd]);
-  const lossyDiffLines = useMemo(
+  const lossyDiff = useMemo(
     () =>
       lossy && normOpen
-        ? compactDiff(unifiedLineDiff(previewMd, previewRoundTrip(previewMd)), 2)
-        : [],
+        ? reviewLineDiff(previewMd, previewRoundTrip(previewMd), 2)
+        : EMPTY_DIFF,
     [lossy, normOpen, previewMd]
   );
 
@@ -803,32 +804,13 @@ export function MarkdownSplitView({
 
       {lossy && normOpen && (
         <div className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm">
-          <pre className="lossy-diff max-h-56 overflow-auto rounded border border-border bg-background p-2 font-mono text-[0.7rem] leading-snug">
-            {lossyDiffLines.length === 0 ? (
-              <span className="text-muted">
-                No line-level changes detected.
-              </span>
-            ) : (
-              lossyDiffLines.map((line, index) => (
-                <div
-                  key={`${line.type}-${index}`}
-                  className={
-                    line.type === "add"
-                      ? "lossy-diff-add"
-                      : line.type === "remove"
-                        ? "lossy-diff-remove"
-                        : "text-muted"
-                  }
-                >
-                  {line.type === "add"
-                    ? `+ ${line.text}`
-                    : line.type === "remove"
-                      ? `- ${line.text}`
-                      : `  ${line.text}`}
-                </div>
-              ))
-            )}
-          </pre>
+          {isEmptyDiff(lossyDiff) ? (
+            <p className="text-xs text-muted">No line-level changes detected.</p>
+          ) : (
+            <DiffViewer title="Rich-text normalization">
+              <LineDiffRows diff={lossyDiff} />
+            </DiffViewer>
+          )}
         </div>
       )}
 

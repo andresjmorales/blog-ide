@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { LineDiffRows } from "@/components/DiffViewer";
-import { unifiedLineDiff } from "@/lib/markdown/diff";
+import { reviewLineDiff } from "@/lib/markdown/diff";
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -15,15 +15,19 @@ afterEach(() => {
 });
 
 describe("LineDiffRows footnote renumbers", () => {
-  it("starts folded and shows the -/+ pair when opened", () => {
+  it("folds every renumber into one row and shows the -/+ pairs when opened", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
-    const lines = unifiedLineDiff("Alms.[^67]\nOld.", "Alms.[^76]\nNew.");
-    act(() => root!.render(<LineDiffRows lines={lines} />));
+    const diff = reviewLineDiff(
+      "Alms.[^67]\nBread.[^68]\nOld.",
+      "Alms.[^76]\nBread.[^77]\nNew."
+    );
+    act(() => root!.render(<LineDiffRows diff={diff} />));
 
-    const toggle = host.querySelector<HTMLButtonElement>(".line-diff-renumber-toggle")!;
-    expect(toggle.textContent).toContain("Footnotes renumbered only ([^67] → [^76])");
+    expect(host.querySelectorAll(".diff-fold-toggle")).toHaveLength(1);
+    const toggle = host.querySelector<HTMLButtonElement>(".diff-fold-toggle")!;
+    expect(toggle.textContent).toContain("2 footnotes renumbered");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelectorAll(".lossy-diff-remove")).toHaveLength(1);
 
@@ -31,5 +35,6 @@ describe("LineDiffRows footnote renumbers", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const removed = [...host.querySelectorAll(".lossy-diff-remove")].map((n) => n.textContent);
     expect(removed).toContain("-Alms.[^67]");
+    expect(removed).toContain("-Bread.[^68]");
   });
 });

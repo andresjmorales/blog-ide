@@ -1,7 +1,3 @@
-import {
-  beginUploadStatus,
-  updateUploadStatus,
-} from "@/lib/assets/uploadStatus";
 import { getLocalDoc } from "@/lib/db/indexed";
 import { githubErrorCopy, fetchGithubTreeIndex, githubRepoIsPrivate, pushFilesToGithub } from "@/lib/github/client";
 import { buildGithubPushPlans, type GithubTarget } from "@/lib/github/files";
@@ -16,7 +12,7 @@ import { recordGithubSyncBases } from "@/lib/github/syncBase";
 import { githubRemoteAhead } from "@/lib/github/remoteAhead";
 import { loadGithubSettings } from "@/lib/github/settings";
 import { loadGithubToken } from "@/lib/github/token";
-import { showToast } from "@/lib/ui/toast";
+import { showToast, updateToast } from "@/lib/ui/toast";
 import type { GithubPushResult } from "@/lib/github/types";
 import { decryptTreeNames, nodesWithDisplayNames } from "@/lib/vault/names";
 import { getVaultNode, vaultSubtreeIds } from "@/lib/vault/membership";
@@ -24,6 +20,9 @@ import { loadGithubIncludeVault } from "@/lib/vault/prefs";
 import { getVaultKeys } from "@/lib/vault/session";
 import { listAllDocumentBodies, listWorkspaceNodes } from "@/lib/workspace/api";
 import type { WorkspaceNode } from "@/lib/workspace/types";
+
+/** Progress, success and failure of a push share one toast. */
+export const GITHUB_PUSH_TOAST = "github-push";
 
 export type GithubPushProgress = {
   phase: "collect" | "upload" | "done";
@@ -186,7 +185,7 @@ export async function pushWorkspaceToGithub(input: {
 /** Toast for a finished push: success, or info when nothing changed. */
 export function showGithubPushToast(
   results: GithubPushResult[],
-  replaceKey = "github-push"
+  replaceKey = GITHUB_PUSH_TOAST
 ): void {
   const unchanged = results.every((r) => r.unchanged);
   showToast({
@@ -251,28 +250,21 @@ export async function inspectGithubPush(input: {
   return { issues, remoteAhead };
 }
 
-/** Push with the shared upload-status toast. */
+/**
+ * Push behind a progress toast. The caller's outcome toast (success, or an
+ * error under the same `replaceKey`) takes its place.
+ */
 export async function pushWorkspaceToGithubWithStatus(input: {
   scope: "workspace" | { nodeId: string };
+  replaceKey?: string;
 }): Promise<GithubPushResult[]> {
-  const statusId = beginUploadStatus("uploading", "Collecting essays…");
-  try {
-    const results = await pushWorkspaceToGithub({
-      scope: input.scope,
-      onProgress: (progress) => {
-        updateUploadStatus(statusId, {
-          phase: progress.phase === "done" ? "done" : "uploading",
-          message: progress.message,
-        });
-      },
-    });
-    return results;
-  } catch (error) {
-    updateUploadStatus(statusId, {
-      phase: "error",
-      message:
-        error instanceof Error ? error.message : "GitHub push failed.",
-    });
-    throw error;
-  }
+  const toastId = showToast({
+    tone: "progress",
+    message: "Collecting essays…",
+    replaceKey: input.replaceKey ?? GITHUB_PUSH_TOAST,
+  });
+  return pushWorkspaceToGithub({
+    scope: input.scope,
+    onProgress: ({ message }) => updateToast(toastId, { message }),
+  });
 }

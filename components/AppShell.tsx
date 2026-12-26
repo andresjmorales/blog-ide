@@ -34,7 +34,6 @@ import type { AiSelection } from "@/lib/ai/selection";
 import { EditorPrefsProvider } from "@/components/EditorPrefsContext";
 import { DocumentSessionProvider } from "@/components/DocumentSessionContext";
 import { FileExplorer } from "@/components/FileExplorer";
-import { UploadStatusBar } from "@/components/UploadStatusBar";
 import { VaultCreateDialog } from "@/components/VaultCreateDialog";
 import { VaultUnlockDialog } from "@/components/VaultUnlockDialog";
 import {
@@ -2207,7 +2206,6 @@ function AppShellContent({
               void refreshTree();
             }}
           />
-          <UploadStatusBar />
           <ConflictResolverPanel
             open={Boolean(resolverCopyId)}
             copyNode={resolverCopyNode}

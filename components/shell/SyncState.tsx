@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SpinnerIcon, StatusIcon } from "@/components/icons";
 import {
   formatSyncLabel,
   getSyncStatus,
@@ -54,22 +55,6 @@ export function useStableSyncBanner(status: SyncStatus, delayMs = 400) {
   };
 }
 
-function CheckCircle({ className }: { className: string }) {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden className={className}>
-      <circle cx="8" cy="8" r="7" fill="currentColor" />
-      <path
-        d="M4.8 8.2l2.2 2.2 4.2-4.6"
-        fill="none"
-        stroke="var(--background)"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /**
  * Sync state at a glance (mobile badge + desktop label suffix):
  * gray check = edits saved locally, cloud push pending;
@@ -79,61 +64,18 @@ export function SyncStateIcon({ status }: { status: SyncStatus }) {
   if (!status.focusNodeId) return null;
 
   if (status.error) {
-    return (
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 16 16"
-        aria-hidden
-        className="text-red-600 dark:text-red-400"
-      >
-        <circle cx="8" cy="8" r="7" fill="currentColor" />
-        <path
-          d="M8 4.5v4.2M8 11.4v.2"
-          stroke="var(--background)"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
+    return <StatusIcon tone="error" className="text-red-600 dark:text-red-400" />;
   }
 
-  if (status.syncing) {
-    return (
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 16 16"
-        aria-hidden
-        className="animate-spin text-muted"
-      >
-        <circle
-          cx="8"
-          cy="8"
-          r="6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          opacity="0.25"
-        />
-        <path
-          d="M14 8a6 6 0 0 0-6-6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
+  if (status.syncing) return <SpinnerIcon className="text-muted" />;
 
   // Typing / debounce window: saved locally, cloud copy now stale.
   if (status.dirty) {
-    return <CheckCircle className="text-muted/70" />;
+    return <StatusIcon tone="success" className="text-muted/70" />;
   }
 
   if (status.syncedAt) {
-    return <CheckCircle className="text-accent" />;
+    return <StatusIcon tone="success" className="text-accent" />;
   }
 
   return null;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { compactDiff, unifiedLineDiff } from "@/lib/markdown/diff";
+import { DiffViewer, LineDiffRows } from "@/components/DiffViewer";
+import { EMPTY_DIFF, isEmptyDiff, reviewLineDiff } from "@/lib/markdown/diff";
 import {
   fetchRemoteDocument,
   resolveDocumentConflict,
@@ -115,8 +116,8 @@ export function ConflictResolverPanel({
   const diff = useMemo(
     () =>
       origin && copy
-        ? compactDiff(unifiedLineDiff(origin.markdown, copy.markdown), 3)
-        : [],
+        ? reviewLineDiff(origin.markdown, copy.markdown)
+        : EMPTY_DIFF,
     [origin, copy]
   );
 
@@ -217,30 +218,13 @@ export function ConflictResolverPanel({
                   Red lines exist only in Cloud; green lines exist only in
                   Local.
                 </p>
-                <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded border border-border bg-panel p-3 font-mono text-xs leading-snug">
-                  {diff.length === 0 ? (
-                    <span className="text-muted">No line-level differences.</span>
-                  ) : (
-                    diff.map((line, index) => (
-                      <div
-                        key={`${line.type}-${index}`}
-                        className={
-                          line.type === "add"
-                            ? "text-green-700 dark:text-green-300"
-                            : line.type === "remove"
-                              ? "text-red-700 dark:text-red-300"
-                              : "text-muted"
-                        }
-                      >
-                        {line.type === "add"
-                          ? `+ ${line.text}`
-                          : line.type === "remove"
-                            ? `- ${line.text}`
-                            : `  ${line.text}`}
-                      </div>
-                    ))
-                  )}
-                </pre>
+                {isEmptyDiff(diff) ? (
+                  <p className="settings-help">No line-level differences.</p>
+                ) : (
+                  <DiffViewer title="Changes">
+                    <LineDiffRows diff={diff} />
+                  </DiffViewer>
+                )}
               </div>
 
               <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-border pt-4">
@@ -263,7 +247,7 @@ export function ConflictResolverPanel({
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
                   onClick={() => void resolve("use_mine")}
                 >
                   {resolving === "use_mine" ? "Using mine…" : "Use mine"}

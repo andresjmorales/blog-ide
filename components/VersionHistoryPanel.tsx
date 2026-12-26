@@ -5,7 +5,8 @@ import {
   listDocumentRevisions,
   type DocumentRevision,
 } from "@/lib/workspace/api";
-import { compactDiff, unifiedLineDiff, type DiffLine } from "@/lib/markdown/diff";
+import { DiffViewer, LineDiffRows } from "@/components/DiffViewer";
+import { isEmptyDiff, reviewLineDiff, type FoldedDiff } from "@/lib/markdown/diff";
 import { toastCopyFromError } from "@/lib/ui/toastCopy";
 
 type Props = {
@@ -38,28 +39,16 @@ function formatSize(markdown: string): string {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function DiffPreview({ lines }: { lines: DiffLine[] }) {
-  if (lines.length === 0) {
+function DiffPreview({ diff }: { diff: FoldedDiff }) {
+  if (isEmptyDiff(diff)) {
     return <p className="settings-help mt-2">No differences.</p>;
   }
   return (
-    <pre className="lossy-diff mt-2 max-h-56 overflow-auto rounded border border-border bg-panel p-2 font-mono text-[0.7rem] leading-snug">
-      {lines.map((line, index) => (
-        <div
-          key={`${index}-${line.type}`}
-          className={
-            line.type === "add"
-              ? "lossy-diff-add"
-              : line.type === "remove"
-                ? "lossy-diff-remove"
-                : ""
-          }
-        >
-          {line.type === "add" ? "+" : line.type === "remove" ? "−" : " "}
-          {line.text}
-        </div>
-      ))}
-    </pre>
+    <div className="mt-2">
+      <DiffViewer title="Version compared with now">
+        <LineDiffRows diff={diff} />
+      </DiffViewer>
+    </div>
   );
 }
 
@@ -126,10 +115,10 @@ export function VersionHistoryPanel({
     compareVersion != null
       ? (revisions.find((rev) => rev.version === compareVersion)?.markdown ?? null)
       : null;
-  const compareLines = useMemo(() => {
+  const compareDiff = useMemo(() => {
     if (compareMarkdown == null) return null;
     const current = currentMarkdown ?? getCurrentMarkdown?.() ?? "";
-    return compactDiff(unifiedLineDiff(compareMarkdown, current), 2);
+    return reviewLineDiff(compareMarkdown, current, 2);
     // getCurrentMarkdown is read once per comparison on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compareMarkdown, currentMarkdown]);
@@ -258,7 +247,7 @@ export function VersionHistoryPanel({
                         <button
                           type="button"
                           disabled={restoringVersion != null}
-                          className="rounded bg-accent px-2 py-0.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                          className="rounded bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
                           onClick={() => void restore(rev.version)}
                         >
                           {restoringVersion === rev.version
@@ -290,8 +279,8 @@ export function VersionHistoryPanel({
                     {rev.markdown}
                   </pre>
                 )}
-                {compareVersion === rev.version && compareLines && (
-                  <DiffPreview lines={compareLines} />
+                {compareVersion === rev.version && compareDiff && (
+                  <DiffPreview diff={compareDiff} />
                 )}
               </li>
             ))}

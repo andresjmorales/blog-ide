@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { GitHubMapFields } from "@/components/GitHubMapFields";
+import { GithubMark } from "@/components/icons";
 import type { GithubSyncMap } from "@/lib/github/types";
 import {
   GITHUB_DOCUMENT_PATH_HINT,
@@ -99,7 +100,10 @@ function GitHubMapForm({
         className="settings-panel"
       >
         <div className="settings-panel-header">
-          <h2 id={titleId}>Map to GitHub</h2>
+          <h2 id={titleId} className="flex items-center gap-2">
+              <GithubMark size={16} />
+              Map to GitHub
+            </h2>
           <button type="button" onClick={onClose} aria-label="Close">
             Close
           </button>

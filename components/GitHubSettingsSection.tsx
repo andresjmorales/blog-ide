@@ -344,6 +344,7 @@ export function GitHubSettingsSection({
                     try {
                       const results = await pushWorkspaceToGithubWithStatus({
                         scope: "workspace",
+                        replaceKey: SETTINGS_TOAST.github,
                       });
                       showGithubPushToast(results, SETTINGS_TOAST.github);
                     } catch (err) {
