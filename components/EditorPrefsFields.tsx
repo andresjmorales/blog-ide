@@ -366,7 +366,11 @@ function HarperDictionaryField() {
           aria-label="Add a word to the dictionary"
           onChange={(event) => setDraft(event.target.value)}
         />
-        <button type="submit" className="settings-link-btn">
+        <button
+          type="submit"
+          className="shrink-0 rounded border border-border px-3 text-xs font-medium hover:border-accent hover:text-accent disabled:opacity-40"
+          disabled={!draft.trim()}
+        >
           Add
         </button>
       </form>

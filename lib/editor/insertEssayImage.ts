@@ -82,7 +82,7 @@ export async function insertEssayImageFromFile(
             updateUploadStatus(statusId, {
               phase: "uploading",
               progress: progress.percent,
-              message: `Uploading image… ${progress.percent}%`,
+              message: "Uploading image…",
             });
           },
         }

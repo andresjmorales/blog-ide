@@ -976,3 +976,65 @@ export function BlogideMarkIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+/** Work in progress (sync badge, toasts, GitHub checks). */
+export function SpinnerIcon({
+  className = "",
+  size = 15,
+}: {
+  className?: string;
+  size?: number;
+}) {
+  return (
+    <svg
+      aria-hidden
+      className={`animate-spin ${className}`}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <circle cx="8" cy="8" r="6" opacity="0.25" />
+      <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Filled disc with a check, "!" or "i"; colour comes from the text colour. */
+export function StatusIcon({
+  tone,
+  className = "",
+  size = 15,
+}: {
+  tone: "success" | "error" | "info";
+  className?: string;
+  size?: number;
+}) {
+  return (
+    <svg
+      aria-hidden
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+    >
+      <circle cx="8" cy="8" r="7" fill="currentColor" />
+      <path
+        d={
+          tone === "success"
+            ? "M4.8 8.2l2.2 2.2 4.2-4.6"
+            : tone === "error"
+              ? "M8 4.5v4.2M8 11.4v.2"
+              : "M8 4.4v.2M8 7.3v4.2"
+        }
+        fill="none"
+        stroke="var(--background)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

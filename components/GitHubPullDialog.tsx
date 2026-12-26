@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { DiffViewer, LineDiffRows } from "@/components/DiffViewer";
-import { compactDiff, unifiedLineDiff } from "@/lib/markdown/diff";
+import { GithubMark } from "@/components/icons";
+import { EMPTY_DIFF, isEmptyDiff, reviewLineDiff } from "@/lib/markdown/diff";
 import { describeAnchoredFootnotes } from "@/lib/markdown/footnoteAnchors";
 import type {
   ConflictChoice,
@@ -188,21 +189,18 @@ function GitHubPullForm({
     : null;
 
   const diff = useMemo(() => {
-    if (!active || activeRemote == null) return [];
+    if (!active || activeRemote == null) return EMPTY_DIFF;
     const local = active.localMarkdown;
     const base = activeBase
       ? alignSignedAssetUrls(activeBase.markdown, local)
       : null;
     if (view === "github" && base != null) {
-      return compactDiff(
-        unifiedLineDiff(base, alignSignedAssetUrls(activeRemote, local)),
-        3
-      );
+      return reviewLineDiff(base, alignSignedAssetUrls(activeRemote, local));
     }
     if (view === "blogide" && base != null) {
-      return compactDiff(unifiedLineDiff(base, local), 3);
+      return reviewLineDiff(base, local);
     }
-    return compactDiff(unifiedLineDiff(local, activeResult ?? activeRemote), 3);
+    return reviewLineDiff(local, activeResult ?? activeRemote);
   }, [active, activeRemote, activeBase, activeResult, view]);
 
   const applyCount = files.filter((file) => {
@@ -257,7 +255,10 @@ function GitHubPullForm({
       >
         <div className="settings-panel-header">
           <div>
-            <h2 id="github-pull-title">Pull from GitHub</h2>
+            <h2 id="github-pull-title" className="flex items-center gap-2">
+              <GithubMark size={16} />
+              Pull from GitHub
+            </h2>
             <p className="mt-1 text-xs text-muted">
               Review what changed on each side since BlogIDE and GitHub last
               matched, then merge or replace. Pull never creates a new BlogIDE
@@ -285,8 +286,9 @@ function GitHubPullForm({
                   const path = paths[file.nodeId] ?? file.pullPath;
                   const remote = file.remotes[path] ?? null;
                   const missing = remote == null;
-                  const matches =
-                    remote != null && remote === file.localMarkdown;
+                  const isSame =
+                    (file.identical && path === file.pullPath) ||
+                    (remote != null && remote === file.localMarkdown);
                   return (
                     <li
                       key={file.nodeId}
@@ -314,21 +316,28 @@ function GitHubPullForm({
                           className="min-w-0 flex-1 text-left"
                           onClick={() => setActiveId(file.nodeId)}
                         >
-                          <span className="font-medium">{file.label}</span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-medium">{file.label}</span>
+                            <span
+                              className={`github-pill ${
+                                !isSame && !missing ? "is-changed" : ""
+                              }`}
+                            >
+                              {isSame
+                                ? "already matches"
+                                : missing
+                                  ? "not on GitHub"
+                                  : situationLabel(
+                                      pullSituation(file, path),
+                                      merges.get(file.nodeId)?.conflicts ?? 0
+                                    )}
+                            </span>
+                          </span>
                           <span className="mt-0.5 block text-muted">
                             {file.mappedPath}
                             {path !== file.mappedPath
                               ? ` → ${path}`
                               : ""}
-                            {(file.identical && path === file.pullPath) ||
-                            matches
-                              ? " · already matches"
-                              : missing
-                                ? " · not on GitHub"
-                                : ` · ${situationLabel(
-                                    pullSituation(file, path),
-                                    merges.get(file.nodeId)?.conflicts ?? 0
-                                  )}`}
                           </span>
                           {file.workspaceTwins.length > 0 && (
                             <span className="mt-0.5 block text-amber-800 dark:text-amber-300">
@@ -498,11 +507,11 @@ function GitHubPullForm({
                       That path is not in the repo. If you moved the file in
                       git, pick the new path above, or remap it.
                     </p>
-                  ) : diff.length === 0 ? (
+                  ) : isEmptyDiff(diff) ? (
                     <p className="settings-help">No line-level differences.</p>
                   ) : (
                     <DiffViewer title={`Changes · ${active.label}`}>
-                      <LineDiffRows lines={diff} />
+                      <LineDiffRows diff={diff} />
                     </DiffViewer>
                   )}
                 </div>
@@ -535,7 +544,7 @@ function GitHubPullForm({
                 <button
                   type="button"
                   disabled={busy || applyCount === 0}
-                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
                   onClick={() => {
                     const next: GithubPullApply["files"] = [];
                     for (const file of files) {

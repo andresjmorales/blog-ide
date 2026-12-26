@@ -21,6 +21,7 @@ import {
   setSuggesting,
   SuggestMode,
 } from "@/lib/comments/suggestMode";
+import { guardLeave } from "@/lib/ui/leaveGuard";
 import { showToast } from "@/lib/ui/toast";
 import { useCommentHighlights } from "@/lib/comments/useCommentHighlights";
 import { registerCommentSurface } from "@/lib/comments/surfaces";
@@ -176,14 +177,17 @@ export function ReadOnlyEssay({
     const onHidden = () => {
       if (document.visibilityState === "hidden") commitSuggestionDraft(editor);
     };
-    const onUnload = (event: BeforeUnloadEvent) => {
-      if (hasSuggestionDraft(editor)) event.preventDefault();
-    };
+    const release = guardLeave({
+      writing: true,
+      reason: () =>
+        hasSuggestionDraft(editor)
+          ? "The suggestion you’re typing hasn’t been sent yet. Click elsewhere in the essay to send it."
+          : null,
+    });
     document.addEventListener("visibilitychange", onHidden);
-    window.addEventListener("beforeunload", onUnload);
     return () => {
       document.removeEventListener("visibilitychange", onHidden);
-      window.removeEventListener("beforeunload", onUnload);
+      release();
       commitSuggestionDraft(editor);
     };
   }, [editor, suggesting]);

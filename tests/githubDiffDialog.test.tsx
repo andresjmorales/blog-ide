@@ -66,6 +66,16 @@ describe("GitHubDiffDialog", () => {
     expect(el.textContent).toContain("Pull from GitHub");
   });
 
+  it("says so when only footnote numbers differ", () => {
+    const el = render(file("A.[^2]\n\nB.[^3]\n", "A.[^1]\n\nB.[^2]\n"));
+    expect(el.textContent).toContain("Only footnote numbers differ");
+    expect(el.textContent).toContain("2 footnotes renumbered");
+    expect(el.querySelector(".word-diff")).toBeNull();
+    act(() => el.querySelector<HTMLButtonElement>(".diff-fold-toggle")!.click());
+    expect(el.querySelectorAll(".word-diff")).toHaveLength(2);
+    expect(el.textContent).toContain("Push to GitHub");
+  });
+
   it("toggles line wrapping and expands to full screen", () => {
     const el = render(file("# A\n\nNew words\n", "# A\n\nOld words\n"));
     const button = (label: string) =>

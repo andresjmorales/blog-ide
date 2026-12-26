@@ -245,7 +245,7 @@ export async function addLibraryPdfDurable(file: File): Promise<LibraryPdfEntry>
           updateUploadStatus(statusId, {
             phase: "uploading",
             progress: progress.percent,
-            message: `Uploading PDF… ${progress.percent}%`,
+            message: "Uploading PDF…",
           });
         },
       });

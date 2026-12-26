@@ -1,7 +1,9 @@
 /**
- * Tiny pub/sub for image / PDF upload progress in the editor chrome.
- * Session-local; not persisted.
+ * Progress for image / PDF uploads and vault moves, shown as one toast that
+ * turns into its outcome in place.
  */
+
+import { showToast, updateToast, type ToastTone } from "@/lib/ui/toast";
 
 export type UploadPhase =
   | "compressing"
@@ -10,77 +12,47 @@ export type UploadPhase =
   | "offline"
   | "error";
 
-export type UploadStatus = {
-  id: number;
+const TONE: Record<UploadPhase, ToastTone> = {
+  compressing: "progress",
+  uploading: "progress",
+  done: "success",
+  offline: "info",
+  error: "error",
+};
+
+type UploadStatus = {
   phase: UploadPhase;
   /** 0–100 while uploading; null when unknown. */
-  progress: number | null;
+  progress?: number | null;
   message: string;
 };
 
-type Listener = () => void;
+type Running = { toastId: number; key: string; message: string };
 
-let current: UploadStatus | null = null;
+const running = new Map<number, Running>();
 let nextId = 1;
-const listeners = new Set<Listener>();
-let clearTimer: ReturnType<typeof setTimeout> | null = null;
 
-function emit() {
-  for (const listener of listeners) listener();
-}
-
-export function getUploadStatus(): UploadStatus | null {
-  return current;
-}
-
-export function subscribeUploadStatus(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function beginUploadStatus(
-  phase: UploadPhase,
-  message: string
-): number {
-  if (clearTimer) {
-    clearTimeout(clearTimer);
-    clearTimer = null;
-  }
+export function beginUploadStatus(phase: UploadPhase, message: string): number {
   const id = nextId++;
-  current = { id, phase, progress: null, message };
-  emit();
+  const key = `upload-${id}`;
+  const toastId = showToast({ tone: TONE[phase], message, replaceKey: key });
+  if (TONE[phase] === "progress") running.set(id, { toastId, key, message });
   return id;
 }
 
 export function updateUploadStatus(
   id: number,
-  patch: Partial<Omit<UploadStatus, "id">>
+  patch: Partial<UploadStatus>
 ): void {
-  if (!current || current.id !== id) return;
-  current = { ...current, ...patch };
-  emit();
-  if (patch.phase === "done" || patch.phase === "offline" || patch.phase === "error") {
-    scheduleClear(id, patch.phase === "error" ? 8000 : 4200);
+  const current = running.get(id);
+  if (!current) return;
+  const message = patch.message ?? current.message;
+  current.message = message;
+  if (!patch.phase || TONE[patch.phase] === "progress") {
+    // Dismissed while running: stay quiet until there is an outcome.
+    updateToast(current.toastId, { message, progress: patch.progress ?? null });
+    return;
   }
-}
-
-function scheduleClear(id: number, ms: number) {
-  if (clearTimer) clearTimeout(clearTimer);
-  clearTimer = setTimeout(() => {
-    if (current?.id === id) {
-      current = null;
-      emit();
-    }
-    clearTimer = null;
-  }, ms);
-}
-
-export function clearUploadStatus(id?: number): void {
-  if (id != null && current?.id !== id) return;
-  if (clearTimer) {
-    clearTimeout(clearTimer);
-    clearTimer = null;
-  }
-  current = null;
-  emit();
+  running.delete(id);
+  showToast({ tone: TONE[patch.phase], message, replaceKey: current.key });
 }

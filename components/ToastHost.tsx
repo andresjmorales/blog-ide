@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { SpinnerIcon, StatusIcon } from "@/components/icons";
 import {
   dismissToast,
   getToasts,
@@ -31,7 +32,8 @@ function ToastCard({ toast }: { toast: Toast }) {
     if (toast.durationMs <= 0) return;
     const timer = window.setTimeout(() => dismissToast(toast.id), toast.durationMs);
     return () => window.clearTimeout(timer);
-  }, [toast.id, toast.durationMs]);
+    // createdAt restarts the clock when a toast is replaced in place.
+  }, [toast.id, toast.durationMs, toast.createdAt]);
 
   return (
     <div
@@ -40,6 +42,13 @@ function ToastCard({ toast }: { toast: Toast }) {
       aria-live={toast.tone === "error" ? "assertive" : "polite"}
     >
       <div className="blogide-toast-main">
+        <span className="blogide-toast-icon">
+          {toast.tone === "progress" ? (
+            <SpinnerIcon />
+          ) : (
+            <StatusIcon tone={toast.tone} />
+          )}
+        </span>
         <div className="blogide-toast-copy">
           {toast.title && <p className="blogide-toast-title">{toast.title}</p>}
           <p className="blogide-toast-message">{toast.message}</p>
@@ -53,6 +62,18 @@ function ToastCard({ toast }: { toast: Toast }) {
           ×
         </button>
       </div>
+      {toast.progress != null && (
+        <div
+          className="blogide-toast-progress"
+          role="progressbar"
+          aria-label={toast.message}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={toast.progress}
+        >
+          <span style={{ width: `${toast.progress}%` }} />
+        </div>
+      )}
       {toast.detail && (
         <div className="blogide-toast-detail">
           <button

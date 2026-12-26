@@ -168,12 +168,47 @@ body {
   overflow: hidden;
 }
 .github-diff-status {
-  font-size: 0.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  gap: 0.3rem 1rem;
   margin-bottom: 0.6rem;
 }
 .github-diff-status.is-same {
+  align-items: center;
   color: var(--accent);
   font-weight: 550;
+  gap: 0.45rem;
+  margin: 0.35rem 0;
+}
+.github-diff-key {
+  color: var(--muted);
+}
+.github-diff-key b {
+  border-radius: 0.25rem;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin-right: 0.15rem;
+  padding: 0.08rem 0.35rem;
+}
+.github-diff-key.is-add b {
+  background: color-mix(in srgb, #10b981 22%, transparent);
+}
+.github-diff-key.is-remove b {
+  background: color-mix(in srgb, #ef4444 18%, transparent);
+}
+.github-pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  line-height: 1.3;
+  padding: 0.05rem 0.45rem;
+}
+.github-pill.is-changed {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
 }
 .github-diff-body {
   padding: 0.6rem 0.75rem;
@@ -294,45 +329,56 @@ body {
 .is-nowrap .line-diff-text {
   white-space: pre;
 }
-.line-diff-renumber {
-  color: var(--muted, inherit);
-  opacity: 0.8;
+/* Every footnote-only change in a diff, folded to one row. */
+.diff-fold {
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
-.line-diff-renumber-toggle {
-  background: none;
-  border: 0;
-  color: inherit;
+.diff-fold-toggle {
+  align-items: center;
+  border-radius: 4px;
+  color: var(--muted);
   cursor: pointer;
-  font: inherit;
-  padding: 0;
-  text-align: left;
-}
-.word-diff-renumber-toggle {
-  background: none;
-  border: 0;
-  color: var(--muted, inherit);
-  cursor: pointer;
-  display: block;
-  font: inherit;
-  font-size: 0.78rem;
+  display: flex;
+  font-size: 0.72rem;
+  gap: 0.35rem;
   max-width: 100%;
-  overflow: hidden;
-  padding: 0;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.word-diff-renumber-toggle:hover {
-  text-decoration: underline;
+.diff-fold-toggle:hover {
+  color: var(--foreground);
 }
-/* Folded: one line, whatever the wrap setting. */
-.line-diff-row .line-diff-renumber-toggle {
+.diff-fold-count {
+  flex-shrink: 0;
+  font-weight: 550;
+}
+.diff-fold-range {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.66rem;
+  min-width: 0;
+  opacity: 0.75;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.line-diff-renumber-toggle:hover {
-  text-decoration: underline;
+.diff-fold-body {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.35rem;
+  padding: 0.45rem 0 0.6rem;
+}
+.github-diff-body .diff-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 0;
+}
+.line-diff .diff-fold {
+  margin-bottom: 0.3rem;
+}
+.line-diff .diff-fold-toggle {
+  padding: 0 0.5rem;
+}
+.line-diff .diff-fold-body {
+  font-family: var(--font-mono, ui-monospace, monospace);
 }
 .ai-context {
   align-items: center;
@@ -1890,14 +1936,14 @@ body {
 .blogide-cleanup-panel {
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
   display: flex;
   flex-direction: column;
   left: 50%;
   /* Fixed height like Settings: tabs never resize the panel; body scrolls. */
   height: min(34rem, calc(100dvh - 2rem));
-  max-width: min(28.75rem, calc(100vw - 2rem));
+  max-width: min(30rem, calc(100vw - 2rem));
   pointer-events: auto;
   position: absolute;
   transform: translateX(-50%);
@@ -1910,7 +1956,7 @@ body {
   cursor: grab;
   display: flex;
   justify-content: space-between;
-  padding: 0.55rem 0.7rem;
+  padding: 0.75rem 1rem;
   user-select: none;
 }
 
@@ -1921,7 +1967,7 @@ body {
 .blogide-cleanup-title {
   align-items: center;
   display: inline-flex;
-  font-size: 0.8125rem;
+  font-size: 0.9rem;
   font-weight: 650;
   gap: 0.4rem;
   margin: 0;
@@ -1958,7 +2004,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem;
-  padding: 0 0.55rem;
+  padding: 0 0.45rem;
 }
 
 .blogide-cleanup-tab {
@@ -1967,10 +2013,10 @@ body {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   margin-bottom: -1px;
-  padding: 0.45rem 0.55rem;
+  padding: 0.55rem;
 }
 
 .blogide-cleanup-tab:hover {
@@ -1986,14 +2032,14 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.65rem 0.75rem 0.85rem;
+  padding: 1rem 1rem 1.25rem;
 }
 
 .blogide-cleanup-hint {
   color: var(--muted);
   font-size: 0.75rem;
-  line-height: 1.4;
-  margin: 0 0 0.65rem;
+  line-height: 1.5;
+  margin: 0 0 0.85rem;
 }
 
 .blogide-cleanup-hint.is-spaced {
@@ -3051,6 +3097,11 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   display: none;
 }
 
+/* Checkboxes in the app's green, not each browser's own blue. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
 .settings-overlay {
   inset: 0;
   position: fixed;
@@ -3070,20 +3121,52 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   box-shadow: 0 18px 48px rgb(0 0 0 / 22%);
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.25rem;
   left: 50%;
   max-height: min(36rem, calc(100dvh - 2rem));
   overflow: auto;
-  padding: 1.1rem 1.25rem 1.35rem;
+  padding: 1.35rem 1.5rem 1.6rem;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
   /* Wide enough for every tab on one row on a desktop. */
-  width: min(34rem, calc(100vw - 2rem));
+  width: min(36rem, calc(100vw - 2rem));
+}
+/* Dialogs ease in. `scale` leaves the centring transform alone. */
+.settings-panel,
+.app-dialog,
+.diff-viewer-expanded {
+  animation: blogide-dialog-in 0.14s ease-out;
+}
+.settings-backdrop,
+.app-dialog-backdrop {
+  animation: blogide-fade-in 0.14s ease-out;
+}
+@keyframes blogide-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+@keyframes blogide-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blogide-toast,
+  .settings-panel,
+  .app-dialog,
+  .diff-viewer-expanded,
+  .settings-backdrop,
+  .app-dialog-backdrop {
+    animation: none;
+  }
 }
 .settings-panel-header {
   align-items: center;
   display: flex;
+  gap: 1rem;
   justify-content: space-between;
 }
 .settings-panel-header h2 {
@@ -3093,8 +3176,12 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 .settings-panel-header button {
   border: 1px solid var(--border);
   border-radius: 4px;
+  flex-shrink: 0;
   font-size: 0.75rem;
-  padding: 0.25rem 0.55rem;
+  padding: 0.3rem 0.7rem;
+}
+.settings-panel-header button:hover {
+  background: var(--panel);
 }
 /* Title + tabs stay put; body scrolls (Windows-style properties dialog). */
 .settings-panel.is-anchored {
@@ -3107,15 +3194,15 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 .settings-panel.is-anchored .settings-panel-header {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  padding: 0.85rem 1.15rem;
+  padding: 1rem 1.5rem;
 }
 .settings-panel-tabs {
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 0.1rem;
-  padding: 0 0.7rem;
+  gap: 0.15rem;
+  padding: 0 0.85rem;
 }
 .settings-panel-tab {
   background: transparent;
@@ -3123,10 +3210,10 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   margin-bottom: -1px;
-  padding: 0.5rem 0.6rem;
+  padding: 0.65rem;
 }
 .settings-panel-tab:hover {
   color: var(--foreground);
@@ -3139,10 +3226,35 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.5rem;
   min-height: 0;
   overflow: auto;
-  padding: 1rem 1.25rem 1.35rem;
+  padding: 1.4rem 1.5rem 1.75rem;
+}
+/* A rule between sections, so a long tab doesn't read as one list. */
+.settings-panel-body > .settings-section + .settings-section {
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+.settings-section > :last-child {
+  margin-bottom: 0;
+}
+.settings-section > h3:not(:first-child) {
+  margin-top: 1.75rem;
+}
+@media (max-width: 640px) {
+  .settings-panel:not(.is-anchored) {
+    padding: 1.15rem 1.15rem 1.35rem;
+  }
+  .settings-panel.is-anchored .settings-panel-header {
+    padding: 0.85rem 1.15rem;
+  }
+  .settings-panel-tabs {
+    padding-inline: 0.5rem;
+  }
+  .settings-panel-body {
+    padding: 1.15rem 1.15rem 1.5rem;
+  }
 }
 .settings-section h3 {
   align-items: center;
@@ -3151,7 +3263,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-weight: 650;
   gap: 0.3rem;
   letter-spacing: 0.06em;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.7rem;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -3163,14 +3275,14 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-weight: 650;
   gap: 0.3rem;
   letter-spacing: 0.06em;
-  margin: 1.25rem 0 0.45rem;
+  margin: 1.5rem 0 0.7rem;
   text-transform: uppercase;
 }
 .settings-help {
   color: var(--muted);
   font-size: 0.8rem;
-  line-height: 1.45;
-  margin-bottom: 0.65rem;
+  line-height: 1.5;
+  margin-bottom: 0.85rem;
 }
 .settings-label {
   align-items: center;
@@ -3228,7 +3340,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-size: 0.875rem;
   gap: 0.75rem;
   justify-content: space-between;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.75rem;
 }
 .settings-row select {
   background: var(--panel);
@@ -3236,18 +3348,20 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-radius: 4px;
   font-size: 0.8rem;
   max-width: 14rem;
-  padding: 0.25rem 0.4rem;
+  padding: 0.35rem 0.5rem;
 }
 .settings-row-stack {
   flex-direction: column;
   align-items: stretch;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
 }
 .settings-text-input {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 4px;
   font-size: 0.875rem;
-  padding: 0.4rem 0.55rem;
+  padding: 0.5rem 0.7rem;
   width: 100%;
 }
 .settings-text-input:focus {
@@ -3937,22 +4051,22 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-radius: 10px;
   box-shadow: 0 18px 48px rgb(0 0 0 / 24%);
   left: 50%;
-  padding: 1.15rem 1.25rem 1.2rem;
+  padding: 1.4rem 1.5rem 1.5rem;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(24rem, calc(100vw - 2rem));
+  width: min(26rem, calc(100vw - 2rem));
 }
 .app-dialog-title {
   font-size: 1.05rem;
   font-weight: 650;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.5rem;
 }
 .app-dialog-message {
   color: var(--muted);
   font-size: 0.875rem;
-  line-height: 1.45;
-  margin-bottom: 0.75rem;
+  line-height: 1.5;
+  margin-bottom: 1rem;
 }
 .app-dialog-checkbox {
   display: flex;
@@ -3989,7 +4103,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   cursor: pointer;
   display: block;
   font-size: 0.8rem;
-  margin: -0.35rem 0 0.85rem;
+  margin: -0.25rem 0 0.9rem;
   padding: 0;
   text-align: left;
   text-decoration: underline;
@@ -4003,12 +4117,13 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: flex-end;
+  margin-top: 1.25rem;
 }
 .app-dialog-btn {
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 0.85rem;
-  padding: 0.4rem 0.85rem;
+  padding: 0.45rem 0.95rem;
 }
 .app-dialog-btn.is-primary {
   background: var(--accent);
@@ -4122,7 +4237,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   color: var(--foreground);
 }
 .harper-dictionary-add {
-  align-items: center;
+  align-items: stretch;
   display: flex;
   gap: 0.45rem;
 }
@@ -4963,34 +5078,6 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   padding: 0.4rem 0.75rem 0.5rem;
 }
 
-.upload-status-bar {
-  align-items: center;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  bottom: 1.25rem;
-  box-shadow: 0 8px 28px color-mix(in oklab, #000 16%, transparent);
-  display: flex;
-  font-size: 0.78rem;
-  gap: 0.65rem;
-  left: 50%;
-  max-width: min(28rem, calc(100vw - 1.5rem));
-  padding: 0.45rem 0.9rem;
-  position: fixed;
-  transform: translateX(-50%);
-  z-index: 80;
-}
-.upload-status-bar.is-error {
-  border-color: color-mix(in srgb, #dc2626 45%, var(--border));
-}
-.upload-status-bar.is-offline {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-}
-.upload-status-bar-pct {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .blogide-toasts {
   bottom: 1.15rem;
   display: flex;
@@ -5004,17 +5091,26 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   z-index: 10000;
 }
 .blogide-toast {
+  animation: blogide-toast-in 0.18s ease-out;
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: 0 10px 32px color-mix(in oklab, #000 18%, transparent);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   line-height: 1.4;
-  padding: 0.55rem 0.65rem 0.5rem;
+  overflow: hidden;
+  padding: 0.6rem 0.65rem 0.6rem 0.7rem;
   pointer-events: auto;
+  position: relative;
+}
+@keyframes blogide-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
 }
 .blogide-toast.is-error {
-  border-color: color-mix(in srgb, #b45309 50%, var(--border));
+  border-color: color-mix(in srgb, #dc2626 45%, var(--border));
 }
 .blogide-toast.is-success {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
@@ -5022,7 +5118,33 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 .blogide-toast-main {
   align-items: flex-start;
   display: flex;
-  gap: 0.45rem;
+  gap: 0.5rem;
+}
+.blogide-toast-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+  /* Centres the 15px icon on the first line of text. */
+  margin-top: 0.12rem;
+}
+.is-success .blogide-toast-icon {
+  color: var(--accent);
+}
+.is-error .blogide-toast-icon {
+  color: #dc2626;
+}
+.blogide-toast-progress {
+  background: var(--border);
+  bottom: 0;
+  height: 2px;
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+.blogide-toast-progress span {
+  background: var(--accent);
+  display: block;
+  height: 100%;
+  transition: width 0.2s ease-out;
 }
 .blogide-toast-copy {
   flex: 1;
@@ -5052,6 +5174,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   color: var(--foreground);
 }
 .blogide-toast-detail {
+  margin-left: 1.45rem;
   margin-top: 0.3rem;
 }
 .blogide-toast-detail-toggle {

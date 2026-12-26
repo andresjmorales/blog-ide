@@ -12,6 +12,7 @@ import {
   unlockWithRecovery,
 } from "@/lib/vault/session";
 import { useArmedWhenOpen } from "@/lib/ui/useArmedWhenOpen";
+import { useEscape } from "@/lib/ui/useEscape";
 
 type Props = {
   open: boolean;
@@ -46,6 +47,10 @@ export function VaultUnlockDialog({ open, row, onClose, onUnlocked }: Props) {
     }, 0);
     return () => window.clearTimeout(id);
   }, [open]);
+
+  useEscape(open && row != null, () => {
+    if (!busy && !needNewPass) onClose();
+  });
 
   if (!open || !row) return null;
 

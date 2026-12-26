@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { GithubMark } from "@/components/icons";
 import type { GithubPushIssue } from "@/lib/github/status";
 
 export type GithubPushRemap = {
@@ -97,7 +98,10 @@ function GitHubPushWarningForm({
         className="settings-panel"
       >
         <div className="settings-panel-header">
-          <h2 id="github-push-warn-title">File moved on GitHub</h2>
+          <h2 id="github-push-warn-title" className="flex items-center gap-2">
+              <GithubMark size={16} />
+              File moved on GitHub
+            </h2>
           <button type="button" onClick={onClose} disabled={busy}>
             Close
           </button>
@@ -155,7 +159,7 @@ function GitHubPushWarningForm({
             <button
               type="button"
               disabled={busy || remaps.length === 0}
-              className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
               onClick={() => onRemapAndPush(remaps)}
             >
               {busy ? "Pushing…" : "Update mapping and push"}

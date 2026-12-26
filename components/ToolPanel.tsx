@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ClipboardIcon, PinIcon } from "@/components/icons";
 import { claimFloatZ } from "@/lib/pins/pinStore";
 
-const PANEL_MAX_WIDTH_PX = 460;
+const PANEL_MAX_WIDTH_PX = 480;
 const PANEL_EDGE_PAD_PX = 8;
 const PANEL_MIN_VISIBLE_HEIGHT_PX = 160;
 const PANEL_DEFAULT_TOP_VH = 10;

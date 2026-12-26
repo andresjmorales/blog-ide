@@ -49,7 +49,7 @@ export function MobileSurfaceSwitcher({
           >
             <SurfaceIcon surface={surface} />
             {surface === "notes" && unreadNotes > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[0.55rem] font-semibold text-white">
+              <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[0.55rem] font-semibold text-accent-foreground">
                 {unreadNotes > 9 ? "9+" : unreadNotes}
               </span>
             )}

@@ -7,7 +7,7 @@ import {
   ToolbarPrefsSection,
   WritingCheckPrefsSection,
 } from "@/components/EditorPrefsFields";
-import { SettingsInfo } from "@/components/SettingsInfo";
+import { SettingsInfo, SettingsLabel } from "@/components/SettingsInfo";
 import {
   loadAiKeys,
   maskKey,
@@ -70,7 +70,6 @@ export type SettingsTab =
   | "editor"
   | "writing"
   | "toolbar"
-  | "storage"
   | "vault"
   | "integrations";
 
@@ -91,7 +90,6 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: "editor", label: "Editor" },
   { id: "writing", label: "Writing check" },
   { id: "toolbar", label: "Toolbar" },
-  { id: "storage", label: "Storage" },
   { id: "vault", label: "Vault" },
   { id: "integrations", label: "Integrations" },
 ];
@@ -463,39 +461,14 @@ function SettingsDialog({
                   )}
                 </section>
               )}
-              {signedIn && <DeleteAccountSection email={email} paying={plan === "pro"} />}
-            </>
-          )}
-
-          {tab === "editor" && <EditorPrefsSection />}
-
-          {tab === "writing" && <WritingCheckPrefsSection />}
-
-          {tab === "toolbar" && <ToolbarPrefsSection />}
-
-          {tab === "vault" && (
-            <VaultSettingsSection
-              previewMode={previewMode}
-              onCreate={onCreateVault}
-              onUnlock={onUnlockVault}
-              onLock={onLockVault}
-            />
-          )}
-
-          {tab === "storage" && (
-            <section className="settings-section">
-              <h3>
-                Usage
-                <SettingsInfo text={storageInfo} />
-              </h3>
-              {!signedIn ? (
-                <p className="settings-help">
-                  Sign in with Supabase to see storage usage and free space.
-                </p>
-              ) : (
-                <>
+              {signedIn && (
+                <section className="settings-section">
+                  <h3>
+                    Storage
+                    <SettingsInfo text={storageInfo} />
+                  </h3>
                   {quota ? (
-                    <p className="mb-2 text-sm">
+                    <p className="mb-3 text-sm">
                       {selfHost ? (
                         <>{formatBytes(quota.usedBytes)} used</>
                       ) : (
@@ -519,7 +492,7 @@ function SettingsDialog({
                       )}
                     </p>
                   ) : (
-                    <p className="mb-2 text-xs text-muted">Loading usage…</p>
+                    <p className="mb-3 text-xs text-muted">Loading usage…</p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -611,9 +584,25 @@ function SettingsDialog({
                       {subscriptionLabel}
                     </p>
                   ) : null}
-                </>
+                </section>
               )}
-            </section>
+              {signedIn && <DeleteAccountSection email={email} paying={plan === "pro"} />}
+            </>
+          )}
+
+          {tab === "editor" && <EditorPrefsSection />}
+
+          {tab === "writing" && <WritingCheckPrefsSection />}
+
+          {tab === "toolbar" && <ToolbarPrefsSection />}
+
+          {tab === "vault" && (
+            <VaultSettingsSection
+              previewMode={previewMode}
+              onCreate={onCreateVault}
+              onUnlock={onUnlockVault}
+              onLock={onLockVault}
+            />
           )}
 
           {tab === "integrations" && (
@@ -677,6 +666,19 @@ function SettingsDialog({
                 >
                   Save API keys
                 </button>
+                <div className="settings-row mt-5">
+                  <SettingsLabel info="AI chats last until you close the tab; reloading keeps them. Turn this on to have the browser ask first when a tab has chats in it. It can't tell a reload from a close, so it asks on both. It always asks while the assistant is still replying.">
+                    Ask before closing a tab with AI chats
+                  </SettingsLabel>
+                  <input
+                    type="checkbox"
+                    aria-label="Ask before closing a tab with AI chats"
+                    checked={prefs.confirmCloseAiChats}
+                    onChange={(event) =>
+                      updatePrefs({ confirmCloseAiChats: event.target.checked })
+                    }
+                  />
+                </div>
               </section>
 
               <ZoteroSettingsSection />

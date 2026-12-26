@@ -4,8 +4,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { InfoIcon, QuestionIcon } from "@/components/icons";
 
-const TIP_WIDTH = 248;
-const HELP_TIP_WIDTH = 320;
 const VIEW_PAD = 8;
 
 type Props = {
@@ -27,13 +25,10 @@ export function SettingsInfo({ text, kind = "info" }: Props) {
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
-    const width = Math.min(
-      kind === "help" ? HELP_TIP_WIDTH : TIP_WIDTH,
-      window.innerWidth - VIEW_PAD * 2
-    );
-    const left = Math.min(
-      Math.max(VIEW_PAD, rect.left),
-      window.innerWidth - width - VIEW_PAD
+    const width = tipRef.current?.offsetWidth ?? 0;
+    const left = Math.max(
+      VIEW_PAD,
+      Math.min(rect.left, window.innerWidth - width - VIEW_PAD)
     );
     let top = rect.bottom + 6;
     const tipHeight = tipRef.current?.offsetHeight ?? 0;

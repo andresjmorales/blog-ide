@@ -11,6 +11,7 @@ import {
 } from "@/lib/vault/recovery";
 import { createVault } from "@/lib/vault/session";
 import { useArmedWhenOpen } from "@/lib/ui/useArmedWhenOpen";
+import { useEscape } from "@/lib/ui/useEscape";
 
 type Props = {
   open: boolean;
@@ -49,6 +50,14 @@ export function VaultCreateDialog({ open, onClose, onCreated }: Props) {
     return () => window.clearTimeout(id);
   }, [open]);
 
+  // Once the vault exists, its recovery code is on screen for the only time:
+  // a stray click or Esc must not take it away.
+  const canDismiss = step === 1 && !busy;
+  function dismiss() {
+    if (canDismiss) onClose();
+  }
+  useEscape(open, dismiss);
+
   if (!open) return null;
 
   async function handleCreate() {
@@ -82,7 +91,7 @@ export function VaultCreateDialog({ open, onClose, onCreated }: Props) {
         type="button"
         className="app-dialog-backdrop"
         aria-label="Dismiss dialog"
-        onClick={onClose}
+        onClick={dismiss}
       />
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="app-dialog">
         <h2 id={titleId} className="app-dialog-title">

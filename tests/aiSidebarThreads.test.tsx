@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { AiSidebar } from "@/components/AiSidebar";
+import { EditorPrefsProvider } from "@/components/EditorPrefsContext";
 import { actionUserPrompt } from "@/lib/ai/actions";
+import { mergePrefs } from "@/lib/settings";
 
 describe("AI sidebar per-essay chats", () => {
   let root: Root | null = null;
@@ -159,27 +161,41 @@ describe("AI chat across a reload", () => {
     vi.unstubAllGlobals();
   });
 
-  it("restores this tab's chat after remounting and guards unload", async () => {
+  it.each([
+    ["closes quietly by default", false],
+    ["asks before closing when Settings says to", true],
+  ])("restores this tab's chat after remounting and %s", async (_, asks) => {
     localStorage.setItem(
       "blogide.aiKeys",
       JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
     );
+    let reply = () => {};
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ text: "Remembered reply" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        })
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            reply = () => resolve(Response.json({ text: "Remembered reply" }));
+          })
       )
     );
+    const asksToLeave = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
     const mount = async () => {
       host = document.createElement("div");
       document.body.appendChild(host);
       root = createRoot(host);
       await act(async () =>
         root!.render(
-          <AiSidebar essayAvailable essayKey="a" getDocumentMarkdown={() => "# A\n"} />
+          <EditorPrefsProvider
+            prefs={mergePrefs({ confirmCloseAiChats: asks })}
+            updatePrefs={() => {}}
+          >
+            <AiSidebar essayAvailable essayKey="a" getDocumentMarkdown={() => "# A\n"} />
+          </EditorPrefsProvider>
         )
       );
     };
@@ -190,13 +206,14 @@ describe("AI chat across a reload", () => {
         .set!.call(textarea, "First question");
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    expect(asksToLeave()).toBe(false);
     await act(async () => host!.querySelector("form")!.requestSubmit());
-    await act(async () => {});
+    // Leaving now would cut the reply off, whatever the setting.
+    expect(asksToLeave()).toBe(true);
+    await act(async () => reply());
     expect(host!.textContent).toContain("Remembered reply");
 
-    const unload = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(unload);
-    expect(unload.defaultPrevented).toBe(true);
+    expect(asksToLeave()).toBe(asks);
 
     act(() => root?.unmount());
     host?.remove();

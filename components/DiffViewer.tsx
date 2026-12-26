@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { TreeCaret } from "@/components/icons";
 import {
-  groupFootnoteRenumbers,
-  relabelSummary,
+  renumberSummary,
   type DiffLine,
-  type FootnoteRelabel,
+  type FoldedDiff,
+  type FootnoteRenumber,
 } from "@/lib/markdown/diff";
 
 const WRAP_KEY = "blogide.diffWrap";
@@ -152,60 +153,58 @@ function LineDiffRow({ line }: { line: DiffLine }) {
 }
 
 /**
- * A removed + added pair that only renumbers footnotes, folded to one row.
- * Still a real change (a push or pull writes it); this just clears clutter.
+ * Every footnote-only change in a diff, folded to one row. Still a real
+ * change (a push or pull writes it); this just keeps it out of the way.
  */
-function RenumberRow({
-  before,
-  after,
-  labels,
+export function FootnoteRenumberFold({
+  renumbers,
+  children,
 }: {
-  before: string;
-  after: string;
-  labels: FootnoteRelabel[];
+  renumbers: FootnoteRenumber[];
+  /** The full list, built only once opened. */
+  children: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  if (renumbers.length === 0) return null;
+  const { count, range } = renumberSummary(renumbers);
   return (
-    <>
-      <div className="line-diff-row line-diff-renumber">
-        <span className="line-diff-sign" aria-hidden="true">
-          ~
-        </span>
-        <button
-          type="button"
-          className="line-diff-text line-diff-renumber-toggle"
-          aria-expanded={open}
-          title={open ? "Hide this line" : "Show the full line"}
-          onClick={() => setOpen((current) => !current)}
-        >
-          {open ? "▾" : "▸"} Footnotes renumbered only ({relabelSummary(labels)}
-          ): {after}
-        </button>
-      </div>
-      {open && (
-        <>
-          <LineDiffRow line={{ type: "remove", text: before }} />
-          <LineDiffRow line={{ type: "add", text: after }} />
-        </>
-      )}
-    </>
+    <div className={`diff-fold ${open ? "is-open" : ""}`}>
+      <button
+        type="button"
+        className="diff-fold-toggle"
+        aria-expanded={open}
+        title="Only the footnote numbers changed in these lines, not the text"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <TreeCaret expanded={open} size={11} />
+        <span className="diff-fold-count">{count}</span>
+        <span className="diff-fold-range">{range}</span>
+      </button>
+      {open && <div className="diff-fold-body">{children()}</div>}
+    </div>
   );
 }
 
 /**
- * Line-level diff rows ("+", "-", context) for use inside DiffViewer. Lines
- * whose only change is footnote numbering start folded.
+ * Line-level diff rows ("+", "-", context) for use inside DiffViewer, from
+ * reviewLineDiff.
  */
-export function LineDiffRows({ lines }: { lines: DiffLine[] }) {
+export function LineDiffRows({ diff }: { diff: FoldedDiff }) {
   return (
     <div className="line-diff">
-      {groupFootnoteRenumbers(lines).map((row, index) =>
-        row.type === "renumber" ? (
-          <RenumberRow key={`renumber-${index}`} {...row} />
-        ) : (
-          <LineDiffRow key={`${row.type}-${index}`} line={row} />
-        )
-      )}
+      <FootnoteRenumberFold renumbers={diff.renumbers}>
+        {() =>
+          diff.renumbers.map(({ before, after }, index) => (
+            <Fragment key={index}>
+              <LineDiffRow line={{ type: "remove", text: before }} />
+              <LineDiffRow line={{ type: "add", text: after }} />
+            </Fragment>
+          ))
+        }
+      </FootnoteRenumberFold>
+      {diff.lines.map((line, index) => (
+        <LineDiffRow key={`${line.type}-${index}`} line={line} />
+      ))}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { guardLeave } from "@/lib/ui/leaveGuard";
 import { ReadOnlyEssay } from "@/components/comments/ReadOnlyEssay";
 import { CommentsRail, RefreshGlyph } from "@/components/comments/CommentsRail";
 import {
@@ -118,12 +119,16 @@ export function SharedEssayView({
   const suggesting = canSuggest && (suggestChoice ?? !phone);
 
   // Leaving with edits the server never got would lose them.
-  const unsaved = session.pending.length > 0;
+  const unsaved = session.pending.length;
   useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    if (unsaved === 0) return;
+    return guardLeave({
+      writing: true,
+      reason: () =>
+        unsaved === 1
+          ? "One of your suggestions hasn’t reached the server yet."
+          : `${unsaved} of your suggestions haven’t reached the server yet.`,
+    });
   }, [unsaved]);
 
   return (
