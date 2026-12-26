@@ -127,6 +127,11 @@ export type EditorPrefs = {
   siteUrl?: string;
   /** The writer's own AI assistant quick actions. */
   aiActions?: CustomAiAction[];
+  /**
+   * Ask before the tab closes when it holds finished AI chats, which closing
+   * clears. Off by default. A reply still streaming always asks.
+   */
+  confirmCloseAiChats?: boolean;
 };
 
 export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
@@ -164,6 +169,7 @@ export const DEFAULT_EDITOR_PREFS: Required<EditorPrefs> = {
   toolbarLayout: DEFAULT_TOOLBAR_LAYOUT,
   siteUrl: "",
   aiActions: [],
+  confirmCloseAiChats: false,
 };
 
 const LOCAL_KEY = "blogide.editorPrefs";

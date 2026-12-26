@@ -1936,14 +1936,14 @@ body {
 .blogide-cleanup-panel {
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
   display: flex;
   flex-direction: column;
   left: 50%;
   /* Fixed height like Settings: tabs never resize the panel; body scrolls. */
   height: min(34rem, calc(100dvh - 2rem));
-  max-width: min(28.75rem, calc(100vw - 2rem));
+  max-width: min(30rem, calc(100vw - 2rem));
   pointer-events: auto;
   position: absolute;
   transform: translateX(-50%);
@@ -1956,7 +1956,7 @@ body {
   cursor: grab;
   display: flex;
   justify-content: space-between;
-  padding: 0.55rem 0.7rem;
+  padding: 0.75rem 1rem;
   user-select: none;
 }
 
@@ -1967,7 +1967,7 @@ body {
 .blogide-cleanup-title {
   align-items: center;
   display: inline-flex;
-  font-size: 0.8125rem;
+  font-size: 0.9rem;
   font-weight: 650;
   gap: 0.4rem;
   margin: 0;
@@ -2004,7 +2004,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem;
-  padding: 0 0.55rem;
+  padding: 0 0.45rem;
 }
 
 .blogide-cleanup-tab {
@@ -2013,10 +2013,10 @@ body {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   margin-bottom: -1px;
-  padding: 0.45rem 0.55rem;
+  padding: 0.55rem;
 }
 
 .blogide-cleanup-tab:hover {
@@ -2032,14 +2032,14 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.65rem 0.75rem 0.85rem;
+  padding: 1rem 1rem 1.25rem;
 }
 
 .blogide-cleanup-hint {
   color: var(--muted);
   font-size: 0.75rem;
-  line-height: 1.4;
-  margin: 0 0 0.65rem;
+  line-height: 1.5;
+  margin: 0 0 0.85rem;
 }
 
 .blogide-cleanup-hint.is-spaced {
@@ -3097,6 +3097,11 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   display: none;
 }
 
+/* Checkboxes in the app's green, not each browser's own blue. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
 .settings-overlay {
   inset: 0;
   position: fixed;
@@ -3116,16 +3121,16 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   box-shadow: 0 18px 48px rgb(0 0 0 / 22%);
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.25rem;
   left: 50%;
   max-height: min(36rem, calc(100dvh - 2rem));
   overflow: auto;
-  padding: 1.1rem 1.25rem 1.35rem;
+  padding: 1.35rem 1.5rem 1.6rem;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
   /* Wide enough for every tab on one row on a desktop. */
-  width: min(34rem, calc(100vw - 2rem));
+  width: min(36rem, calc(100vw - 2rem));
 }
 /* Dialogs ease in. `scale` leaves the centring transform alone. */
 .settings-panel,
@@ -3173,7 +3178,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-radius: 4px;
   flex-shrink: 0;
   font-size: 0.75rem;
-  padding: 0.25rem 0.55rem;
+  padding: 0.3rem 0.7rem;
 }
 .settings-panel-header button:hover {
   background: var(--panel);
@@ -3189,15 +3194,15 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
 .settings-panel.is-anchored .settings-panel-header {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  padding: 0.85rem 1.15rem;
+  padding: 1rem 1.5rem;
 }
 .settings-panel-tabs {
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 0.1rem;
-  padding: 0 0.7rem;
+  gap: 0.15rem;
+  padding: 0 0.85rem;
 }
 .settings-panel-tab {
   background: transparent;
@@ -3205,10 +3210,10 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   margin-bottom: -1px;
-  padding: 0.5rem 0.6rem;
+  padding: 0.65rem;
 }
 .settings-panel-tab:hover {
   color: var(--foreground);
@@ -3221,10 +3226,35 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.5rem;
   min-height: 0;
   overflow: auto;
-  padding: 1rem 1.25rem 1.35rem;
+  padding: 1.4rem 1.5rem 1.75rem;
+}
+/* A rule between sections, so a long tab doesn't read as one list. */
+.settings-panel-body > .settings-section + .settings-section {
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+.settings-section > :last-child {
+  margin-bottom: 0;
+}
+.settings-section > h3:not(:first-child) {
+  margin-top: 1.75rem;
+}
+@media (max-width: 640px) {
+  .settings-panel:not(.is-anchored) {
+    padding: 1.15rem 1.15rem 1.35rem;
+  }
+  .settings-panel.is-anchored .settings-panel-header {
+    padding: 0.85rem 1.15rem;
+  }
+  .settings-panel-tabs {
+    padding-inline: 0.5rem;
+  }
+  .settings-panel-body {
+    padding: 1.15rem 1.15rem 1.5rem;
+  }
 }
 .settings-section h3 {
   align-items: center;
@@ -3233,7 +3263,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-weight: 650;
   gap: 0.3rem;
   letter-spacing: 0.06em;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.7rem;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -3245,14 +3275,14 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-weight: 650;
   gap: 0.3rem;
   letter-spacing: 0.06em;
-  margin: 1.25rem 0 0.45rem;
+  margin: 1.5rem 0 0.7rem;
   text-transform: uppercase;
 }
 .settings-help {
   color: var(--muted);
   font-size: 0.8rem;
-  line-height: 1.45;
-  margin-bottom: 0.65rem;
+  line-height: 1.5;
+  margin-bottom: 0.85rem;
 }
 .settings-label {
   align-items: center;
@@ -3310,7 +3340,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   font-size: 0.875rem;
   gap: 0.75rem;
   justify-content: space-between;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.75rem;
 }
 .settings-row select {
   background: var(--panel);
@@ -3318,18 +3348,20 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-radius: 4px;
   font-size: 0.8rem;
   max-width: 14rem;
-  padding: 0.25rem 0.4rem;
+  padding: 0.35rem 0.5rem;
 }
 .settings-row-stack {
   flex-direction: column;
   align-items: stretch;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
 }
 .settings-text-input {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 4px;
   font-size: 0.875rem;
-  padding: 0.4rem 0.55rem;
+  padding: 0.5rem 0.7rem;
   width: 100%;
 }
 .settings-text-input:focus {
@@ -4019,22 +4051,22 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   border-radius: 10px;
   box-shadow: 0 18px 48px rgb(0 0 0 / 24%);
   left: 50%;
-  padding: 1.15rem 1.25rem 1.2rem;
+  padding: 1.4rem 1.5rem 1.5rem;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(24rem, calc(100vw - 2rem));
+  width: min(26rem, calc(100vw - 2rem));
 }
 .app-dialog-title {
   font-size: 1.05rem;
   font-weight: 650;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.5rem;
 }
 .app-dialog-message {
   color: var(--muted);
   font-size: 0.875rem;
-  line-height: 1.45;
-  margin-bottom: 0.75rem;
+  line-height: 1.5;
+  margin-bottom: 1rem;
 }
 .app-dialog-checkbox {
   display: flex;
@@ -4071,7 +4103,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   cursor: pointer;
   display: block;
   font-size: 0.8rem;
-  margin: -0.35rem 0 0.85rem;
+  margin: -0.25rem 0 0.9rem;
   padding: 0;
   text-align: left;
   text-decoration: underline;
@@ -4085,12 +4117,13 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: flex-end;
+  margin-top: 1.25rem;
 }
 .app-dialog-btn {
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 0.85rem;
-  padding: 0.4rem 0.85rem;
+  padding: 0.45rem 0.95rem;
 }
 .app-dialog-btn.is-primary {
   background: var(--accent);
@@ -4204,7 +4237,7 @@ body.is-dragging-footnote-ref.is-footnote-drop-blocked {
   color: var(--foreground);
 }
 .harper-dictionary-add {
-  align-items: center;
+  align-items: stretch;
   display: flex;
   gap: 0.45rem;
 }

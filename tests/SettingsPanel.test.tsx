@@ -49,7 +49,6 @@ describe("SettingsPanel", () => {
       "Editor",
       "Writing check",
       "Toolbar",
-      "Storage",
       "Vault",
       "Integrations",
     ]);
@@ -87,6 +86,14 @@ describe("SettingsPanel", () => {
       host!.querySelector('button[aria-label="Troubleshooting"]')
     ).not.toBeNull();
     expect(host!.textContent).not.toContain("AI import assist");
+  });
+
+  it("offers to ask before a tab with AI chats closes, off by default", () => {
+    render("integrations");
+    const box = host!.querySelector<HTMLInputElement>(
+      'input[aria-label="Ask before closing a tab with AI chats"]'
+    );
+    expect(box?.checked).toBe(false);
   });
 
   it("moves long setting copy behind info controls", () => {

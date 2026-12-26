@@ -45,6 +45,7 @@ test("choosing to stay explains what the browser was asking about", async ({ pag
     ];
     sessionStorage.setItem("blogide.aiChats", JSON.stringify({ [key]: chat }));
     localStorage.setItem("blogide.aiKeys", JSON.stringify({ anthropic: "sk-test" }));
+    localStorage.setItem("blogide.editorPrefs", JSON.stringify({ confirmCloseAiChats: true }));
   }, id);
   await signIn(page, writer);
   await openEssay(page, "roses.md");

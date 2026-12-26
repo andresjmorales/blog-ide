@@ -260,17 +260,17 @@ export function AiSidebar({
     saveStoredChats(chats, threadKeyRef.current);
   }, [messages, busy]);
 
-  // Chats survive a reload but not closing the tab, and a reply still
-  // streaming survives neither. The browser can't tell reload from close, so
-  // ask on both whenever there's a chat to lose.
+  // A reply still streaming survives neither a reload nor a close, so always
+  // ask. Finished chats survive a reload but not a close, and the browser
+  // can't tell the two apart: ask about those only if Settings says to.
+  const askAboutChats = prefs.confirmCloseAiChats;
   useEffect(() => {
     const hasChat =
-      busy ||
       messages.length > 0 ||
       [...threadsRef.current.entries()].some(
         ([key, thread]) => key !== threadKeyRef.current && thread.messages.length > 0
       );
-    if (!hasChat) return;
+    if (!busy && !(askAboutChats && hasChat)) return;
     return guardLeave({
       writing: false,
       reason: () =>
@@ -278,7 +278,7 @@ export function AiSidebar({
           ? "The browser asked because the AI assistant is still replying. Leaving now stops that reply."
           : "The browser asked because closing this tab clears your AI chats. Reloading keeps them.",
     });
-  }, [messages, busy]);
+  }, [messages, busy, askAboutChats]);
 
   // Declared before the swap below so it still holds the outgoing chat.
   useEffect(() => {
