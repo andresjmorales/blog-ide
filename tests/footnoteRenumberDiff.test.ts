@@ -60,6 +60,30 @@ describe("foldedLineDiff", () => {
     ]);
   });
 
+  it("keeps a reference that now cites a different note as a real edit", () => {
+    const notes = "\n\n[^1]: Aquinas.\n[^2]: Pope.";
+    const { lines, renumbers } = foldedLineDiff(
+      `Claim one.[^1]\n\nClaim two.[^2]${notes}`,
+      `Claim one.[^2]\n\nClaim two.[^2]${notes}`
+    );
+    expect(renumbers).toEqual([]);
+    expect(lines.filter((line) => line.type !== "context")).toEqual([
+      { type: "remove", text: "Claim one.[^1]" },
+      { type: "add", text: "Claim one.[^2]" },
+    ]);
+  });
+
+  it("shows the rewording of a note that was also renumbered, not its reference", () => {
+    const { lines, renumbers } = foldedLineDiff(
+      "Claim.[^1]\n\n[^1]: Aquinas, q. 31.",
+      "New.[^1]\n\nClaim.[^2]\n\n[^1]: Pope.\n[^2]: Aquinas, q. 32."
+    );
+    expect(renumbers.map((row) => row.after)).toEqual(["Claim.[^2]"]);
+    expect(lines.filter((line) => line.type !== "context").map((line) => line.text)).toEqual(
+      expect.arrayContaining(["[^1]: Aquinas, q. 31.", "[^2]: Aquinas, q. 32."])
+    );
+  });
+
   it("does not drag the paragraphs around a renumber into view", () => {
     const filler = Array.from({ length: 12 }, (_, i) => `Paragraph ${i}.`).join("\n\n");
     const before = `Old start.\n\n${filler}\n\n${DIDACHE_BEFORE}\n\nAfterwards.`;

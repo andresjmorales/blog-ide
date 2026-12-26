@@ -169,16 +169,59 @@ export function renumberSummary(renumbers: FootnoteRenumber[]): {
   };
 }
 
+/** Each `[^label]: …` note's text (numbers inside it aside), by label. */
+function noteTexts(lines: string[]): Map<string, string> {
+  const notes = new Map<string, string>();
+  let label: string | null = null;
+  for (const line of lines) {
+    const start = /^\[\^([^\]\s]+)\]:(.*)$/.exec(line);
+    if (start) {
+      label = start[1];
+      notes.set(label, withoutLabels(start[2]).trim());
+    } else if (label != null && /^(\t| {2,})\S/.test(line)) {
+      // A longer note carries on in indented lines.
+      notes.set(label, `${notes.get(label)}\n${withoutLabels(line).trim()}`);
+    } else if (line.trim()) {
+      label = null;
+    }
+  }
+  return notes;
+}
+
+/**
+ * True when a changed number means the reference now cites another note, not
+ * that its own note was renumbered: the two notes read differently, and one
+ * of them is still in the other version. (A note that was both renumbered
+ * and reworded is in neither, so its reference still counts as a renumber;
+ * the rewording shows on the note itself.)
+ */
+function citesAnotherNote(
+  { from, to }: FootnoteRelabel,
+  before: Map<string, string>,
+  after: Map<string, string>
+): boolean {
+  const was = before.get(from);
+  const now = after.get(to);
+  if (was === now) return false;
+  return (
+    (was != null && [...after.values()].includes(was)) ||
+    (now != null && [...before.values()].includes(now))
+  );
+}
+
 /**
  * Line diff that ignores footnote numbers and lists the renumbered lines
  * apart, so views can fold them all into one row. Aligning without the
  * numbers matters: one new footnote shifts every later one, and comparing
  * those lines as written leaves only blank lines to line the files up by.
- * A renumbered line stays in `lines` as plain context.
+ * A renumbered line stays in `lines` as plain context. A line whose number
+ * changed because it now cites a different note is a real edit and stays one.
  */
 export function foldedLineDiff(before: string, after: string): FoldedDiff {
   const a = splitLines(before);
   const b = splitLines(after);
+  const notesBefore = noteTexts(a);
+  const notesAfter = noteTexts(b);
   const lines: DiffLine[] = [];
   const renumbers: FootnoteRenumber[] = [];
   for (const step of alignLines(a.map(withoutLabels), b.map(withoutLabels))) {
@@ -186,9 +229,12 @@ export function foldedLineDiff(before: string, after: string): FoldedDiff {
     else if (step.type === "add") lines.push({ type: "add", text: b[step.b] });
     else {
       const [from, to] = [a[step.a], b[step.b]];
-      if (from !== to) {
-        renumbers.push({ before: from, after: to, labels: relabels(from, to) });
+      const labels = from === to ? [] : relabels(from, to);
+      if (labels.some((label) => citesAnotherNote(label, notesBefore, notesAfter))) {
+        lines.push({ type: "remove", text: from }, { type: "add", text: to });
+        continue;
       }
+      if (labels.length > 0) renumbers.push({ before: from, after: to, labels });
       lines.push({ type: "context", text: to });
     }
   }
