@@ -202,6 +202,13 @@ import { QuickOpen } from "@/components/QuickOpen";
 import { requestEssayFind } from "@/lib/editor/essayFindRequest";
 import { OwnerCommentsPanel } from "@/components/comments/OwnerComments";
 import {
+  getLibraryServerSnapshot,
+  hydrateLibraryFromCloud,
+  listLibraryEntries,
+  subscribeLibrary,
+} from "@/lib/library/sessionLibrary";
+import { chatPdfPart } from "@/lib/ai/pdfs";
+import {
   COMMENTS_PANEL_EVENT,
   type CommentsPanelRequest,
 } from "@/lib/comments/panelBridge";
@@ -333,6 +340,22 @@ function AppShellContent({
       })),
     [nodes]
   );
+  const libraryEntries = useSyncExternalStore(
+    subscribeLibrary,
+    listLibraryEntries,
+    getLibraryServerSnapshot
+  );
+  const libraryPdfs = useMemo(
+    () =>
+      libraryEntries
+        .filter((entry) => entry.kind === "pdf")
+        .map((entry) => ({ id: entry.id, name: entry.name })),
+    [libraryEntries]
+  );
+  // The chat's @ picker lists Library PDFs before the Library panel opens.
+  useEffect(() => {
+    void hydrateLibraryFromCloud();
+  }, []);
   const notesChannelKey = notesChannels
     .map((channel) => `${channel.id}:${channel.name}`)
     .join("|");
@@ -1682,6 +1705,12 @@ function AppShellContent({
       loadChannelMarkdown={async (channelId) =>
         (await openDocument(channelId)).markdown
       }
+      libraryPdfs={libraryPdfs}
+      loadPdfPart={async (pdfId, options) => {
+        const entry = listLibraryEntries().find((item) => item.id === pdfId);
+        if (!entry) throw new Error("That PDF is no longer in your Library.");
+        return chatPdfPart(entry, options);
+      }}
     />
   );
 

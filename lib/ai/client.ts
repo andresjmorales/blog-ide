@@ -10,8 +10,12 @@ import {
 } from "@/lib/ai/models";
 
 import type { ChatImagePart } from "@/lib/ai/images";
+import type { ChatDocumentPart } from "@/lib/ai/pdfs";
 
-export type ChatContentPart = { type: "text"; text: string } | ChatImagePart;
+export type ChatContentPart =
+  | { type: "text"; text: string }
+  | ChatImagePart
+  | ChatDocumentPart;
 
 export type ChatMessage = {
   role: "user" | "assistant" | "system";

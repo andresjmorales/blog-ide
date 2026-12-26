@@ -55,13 +55,20 @@ import {
   filterMentionChannels,
   findTypedMentions,
   insertMention,
+  itemToken,
   MAX_CHANNEL_MENTIONS,
+  MAX_PDF_MENTIONS,
+  MAX_PDFS_PER_REQUEST,
   mentionQueryAt,
   mentionToken,
   mergeMentions,
+  pdfsPreamble,
   type ChannelAttachment,
   type MentionChannel,
+  type MentionItem,
+  type PdfAttachment,
 } from "@/lib/ai/mentions";
+import type { ChatDocumentPart } from "@/lib/ai/pdfs";
 import { countWords, formatWordCount } from "@/lib/editor/documentStats";
 import { reviewDiff, wordDiff } from "@/lib/markdown/wordDiff";
 import { WordDiffText } from "@/components/WordDiffText";
@@ -84,6 +91,8 @@ type Message = {
   imageCount?: number;
   /** Notes channels @-mentioned in this user turn, as they were then. */
   attachments?: ChannelAttachment[];
+  /** Library PDFs @-mentioned in this user turn (read again on each send). */
+  pdfs?: PdfAttachment[];
   /** Short status under a reply (cut off, images dropped, …). */
   notice?: string;
   /** Model and tokens behind this reply. */
@@ -134,6 +143,13 @@ type Props = {
   notesChannels?: MentionChannel[];
   /** Read a Notes channel's current markdown (local-first). */
   loadChannelMarkdown?: (channelId: string) => Promise<string>;
+  /** Library PDFs the composer can @-mention. */
+  libraryPdfs?: MentionChannel[];
+  /** A Library PDF as a chat document (by URL when the provider can fetch it). */
+  loadPdfPart?: (
+    pdfId: string,
+    options: { preferUrl: boolean }
+  ) => Promise<ChatDocumentPart>;
 };
 
 type Thread = { messages: Message[]; undo: UndoState | null };
@@ -176,6 +192,8 @@ export function AiSidebar({
   essayLabel = null,
   notesChannels = [],
   loadChannelMarkdown,
+  libraryPdfs = [],
+  loadPdfPart,
 }: Props) {
   // Always start empty so SSR and the first client paint match; load keys after mount.
   const [keys, setKeys] = useState<AiKeys>({});
@@ -197,7 +215,7 @@ export function AiSidebar({
   const [selectionWords, setSelectionWords] = useState<number | null>(null);
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
   /** Channels picked with @ for the next message (shown as chips). */
-  const [mentions, setMentions] = useState<MentionChannel[]>([]);
+  const [mentions, setMentions] = useState<MentionItem[]>([]);
   /** Open @ picker: where its query starts, and the highlighted row. */
   const [mentionMenu, setMentionMenu] = useState<{
     start: number;
@@ -419,6 +437,8 @@ export function AiSidebar({
     mentionChannels?: MentionChannel[];
     /** Already-read attachments (Retry sends the same notes again). */
     attachments?: ChannelAttachment[];
+    /** Library PDFs to attach to this message. */
+    pdfs?: PdfAttachment[];
   }) {
     const trimmed = opts.userText.trim();
     if (!trimmed || busy) return;
@@ -441,6 +461,29 @@ export function AiSidebar({
       );
       attachments = read.filter((a): a is ChannelAttachment => a !== null);
     }
+
+    // PDFs are read again on every send (signed links expire), newest
+    // message first, up to the per-request cap.
+    const preferUrl = provider === "anthropic";
+    async function readPdfs(list: PdfAttachment[]) {
+      const read = await Promise.all(
+        list.map(async (pdf) => {
+          if (!loadPdfPart) return null;
+          try {
+            return { pdf, part: await loadPdfPart(pdf.id, { preferUrl }) };
+          } catch (err) {
+            notices.push(
+              err instanceof Error && err.name === "ChatPdfError"
+                ? err.message
+                : `Couldn't read “${pdf.name}”, so it wasn't sent.`
+            );
+            return null;
+          }
+        })
+      );
+      return read.filter((r): r is { pdf: PdfAttachment; part: ChatDocumentPart } => r !== null);
+    }
+    const currentPdfs = await readPdfs((opts.pdfs ?? []).slice(0, MAX_PDF_MENTIONS));
 
     const action = opts.actionId
       ? AI_ACTIONS.find((a) => a.id === opts.actionId)
@@ -473,6 +516,7 @@ export function AiSidebar({
       customLabel: opts.customLabel,
       imageCount: images.parts.length || undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
+      pdfs: currentPdfs.length > 0 ? currentPdfs.map((r) => r.pdf) : undefined,
     };
     // A reply stopped before its first word is blank; providers reject those.
     const earlier = (opts.base ?? messages).filter(
@@ -508,6 +552,27 @@ export function AiSidebar({
       ? actionSystemAddon(opts.actionId)
       : undefined;
 
+    const pdfsByMessage = new Map<string, Array<{ pdf: PdfAttachment; part: ChatDocumentPart }>>();
+    if (currentPdfs.length > 0) pdfsByMessage.set(userMessage.id, currentPdfs);
+    let pdfRoom = MAX_PDFS_PER_REQUEST - currentPdfs.length;
+    let pdfsLeftOut = false;
+    for (let i = earlier.length - 1; i >= 0; i -= 1) {
+      const m = earlier[i];
+      if (m.role !== "user" || !m.pdfs?.length) continue;
+      if (pdfRoom <= 0) {
+        pdfsLeftOut = true;
+        continue;
+      }
+      const list = m.pdfs.slice(0, pdfRoom);
+      if (list.length < m.pdfs.length) pdfsLeftOut = true;
+      const read = await readPdfs(list);
+      pdfRoom -= list.length;
+      if (read.length > 0) pdfsByMessage.set(m.id, read);
+    }
+    if (pdfsLeftOut) {
+      notices.push(`Older PDFs in this chat weren't sent again (${MAX_PDFS_PER_REQUEST} per message at most).`);
+    }
+
     const toApi = (withImages: boolean): ChatMessage[] =>
       history.map((m, i) => {
         // Tell the model which of its earlier edits the writer applied; the
@@ -515,10 +580,15 @@ export function AiSidebar({
         // follow-up reads "those errors aren't in the essay".
         const note = i > 0 && m.role === "user" ? appliedEditsNote(history[i - 1]) : "";
         const preamble = m.attachments ? attachmentsPreamble(m.attachments) : "";
-        const text = [preamble, note, m.content].filter(Boolean).join("\n\n");
-        if (m.id === userMessage.id && withImages && images.parts.length > 0) {
+        const pdfs = pdfsByMessage.get(m.id) ?? [];
+        const pdfNote = pdfsPreamble(pdfs.map((r) => r.pdf));
+        const text = [preamble, pdfNote, note, m.content].filter(Boolean).join("\n\n");
+        const imageParts =
+          m.id === userMessage.id && withImages ? images.parts : [];
+        if (pdfs.length > 0 || imageParts.length > 0) {
           const parts: ChatContentPart[] = [
-            ...images.parts,
+            ...pdfs.map((r) => r.part),
+            ...imageParts,
             { type: "text", text },
           ];
           return { role: m.role, content: parts };
@@ -614,16 +684,27 @@ export function AiSidebar({
   async function send(text: string) {
     await runChat({
       userText: text,
-      mentionChannels: mergeMentions(mentions, findTypedMentions(text, notesChannels)),
+      mentionChannels: mergeMentions(
+        mentions.filter((m) => m.kind === "channel"),
+        findTypedMentions(text, notesChannels)
+      ),
+      pdfs: mentions
+        .filter((m) => m.kind === "pdf")
+        .slice(0, MAX_PDF_MENTIONS)
+        .map(({ id, name }) => ({ id, name })),
     });
   }
 
+  const mentionItems: MentionItem[] = [
+    ...notesChannels.map((c) => ({ ...c, kind: "channel" as const })),
+    ...(loadPdfPart ? libraryPdfs.map((p) => ({ ...p, kind: "pdf" as const })) : []),
+  ];
   const mentionOptions = mentionMenu
-    ? filterMentionChannels(notesChannels, mentionMenu.query)
+    ? filterMentionChannels(mentionItems, mentionMenu.query)
     : [];
 
   function updateMentionMenu(value: string, caret: number) {
-    const found = notesChannels.length > 0 ? mentionQueryAt(value, caret) : null;
+    const found = mentionItems.length > 0 ? mentionQueryAt(value, caret) : null;
     setMentionMenu((current) =>
       found
         ? {
@@ -637,18 +718,20 @@ export function AiSidebar({
     );
   }
 
-  function pickMention(channel: MentionChannel) {
+  function pickMention(channel: MentionItem) {
     const el = textareaRef.current;
     if (!mentionMenu || !el) return;
     const caret = el.selectionStart ?? input.length;
     const next = insertMention(input, mentionMenu.start, caret, channel);
     setInput(next.text);
     setMentionMenu(null);
-    setMentions((current) =>
-      current.some((c) => c.id === channel.id) || current.length >= MAX_CHANNEL_MENTIONS
+    setMentions((current) => {
+      const sameKind = current.filter((c) => c.kind === channel.kind).length;
+      const cap = channel.kind === "pdf" ? MAX_PDF_MENTIONS : MAX_CHANNEL_MENTIONS;
+      return current.some((c) => c.id === channel.id) || sameKind >= cap
         ? current
-        : [...current, channel]
-    );
+        : [...current, channel];
+    });
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(next.caret, next.caret);
@@ -674,6 +757,7 @@ export function AiSidebar({
       forceIncludeEssay: wasAction ? true : undefined,
       base: messages.slice(0, userIndex),
       attachments: last.attachments,
+      pdfs: last.pdfs,
     });
   }
 
@@ -1088,6 +1172,9 @@ export function AiSidebar({
                     with that message.
                   </li>
                 )}
+                {loadPdfPart && libraryPdfs.length > 0 && (
+                  <li>@ also lists your Library PDFs, which go to the model as files.</li>
+                )}
               </ul>
             </div>
           )}
@@ -1202,18 +1289,23 @@ export function AiSidebar({
             </button>
           </div>
           {mentions.length > 0 && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1" aria-label="Attached Notes channels">
+            <div className="mb-1.5 flex flex-wrap items-center gap-1" aria-label="Attached to your next message">
               {mentions.map((channel) => (
                 <span
                   key={channel.id}
                   className="ai-mention-chip inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[0.7rem] text-foreground"
-                  title={`The newest notes in ${channel.name} go with your next message`}
+                  title={
+                    channel.kind === "pdf"
+                      ? `${channel.name} goes with your next message`
+                      : `The newest notes in ${channel.name} go with your next message`
+                  }
                 >
-                  @{mentionToken(channel.name)}
+                  @{itemToken(channel)}
+                  {channel.kind === "pdf" && <span className="text-[0.6rem] text-muted">PDF</span>}
                   <button
                     type="button"
                     className="text-muted hover:text-accent"
-                    aria-label={`Remove @${mentionToken(channel.name)}`}
+                    aria-label={`Remove @${itemToken(channel)}`}
                     onClick={() =>
                       setMentions((current) => current.filter((c) => c.id !== channel.id))
                     }
@@ -1228,7 +1320,7 @@ export function AiSidebar({
           {mentionMenu && mentionOptions.length > 0 && (
             <ul
               role="listbox"
-              aria-label="Notes channels"
+              aria-label="Notes channels and Library PDFs"
               className="ai-mention-menu absolute bottom-full left-0 z-20 mb-1 max-h-48 w-full overflow-y-auto rounded border border-border bg-background py-1 text-xs shadow-lg"
             >
               {mentionOptions.map((channel, index) => (
@@ -1243,8 +1335,10 @@ export function AiSidebar({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => pickMention(channel)}
                 >
-                  @{mentionToken(channel.name)}
-                  <span className="ml-1.5 text-[0.65rem] text-muted">Notes channel</span>
+                  @{itemToken(channel)}
+                  <span className="ml-1.5 text-[0.65rem] text-muted">
+                    {channel.kind === "pdf" ? "Library PDF" : "Notes channel"}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -1440,7 +1534,7 @@ function UserBody({ message }: { message: Message }) {
       ) : (
         <div className="whitespace-pre-wrap">{message.content}</div>
       )}
-      {(scopeNote || message.imageCount || message.attachments?.length) && (
+      {(scopeNote || message.imageCount || message.attachments?.length || message.pdfs?.length) && (
         <div className="mt-1 text-[0.65rem] text-muted">
           {[
             scopeNote,
@@ -1448,6 +1542,7 @@ function UserBody({ message }: { message: Message }) {
               ? `${message.imageCount} image${message.imageCount === 1 ? "" : "s"}`
               : null,
             ...(message.attachments ?? []).map(attachmentLabel),
+            ...(message.pdfs ?? []).map((p) => `@${itemToken({ ...p, kind: "pdf" })} · PDF`),
           ]
             .filter(Boolean)
             .join(" · ")}
