@@ -32,3 +32,31 @@ test("typing offline is kept and sent once back online", async ({ page, context 
   await context.setOffline(false);
   await expect.poll(() => savedMarkdown(writer, id), { timeout: 20_000 }).toContain("on a train.");
 });
+
+test("choosing to stay explains what the browser was asking about", async ({ page }) => {
+  const writer = await createAccount("Stayer");
+  // Titled already, so opening it saves nothing.
+  const id = await createEssay(writer, "roses.md", "---\ntitle: roses\n---\n\nRoses.\n");
+  // An earlier chat, as a reload would find it.
+  await page.addInitScript((key) => {
+    const chat = [
+      { role: "user", content: "Is this any good?" },
+      { role: "assistant", content: "It is short." },
+    ];
+    sessionStorage.setItem("blogide.aiChats", JSON.stringify({ [key]: chat }));
+    localStorage.setItem("blogide.aiKeys", JSON.stringify({ anthropic: "sk-test" }));
+  }, id);
+  await signIn(page, writer);
+  await openEssay(page, "roses.md");
+  await page.getByRole("button", { name: "AI assistant", exact: true }).click();
+  await expect(page.getByText("It is short.")).toBeVisible();
+
+  const asked = page.waitForEvent("dialog");
+  await page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await expect(page.getByText("Your writing is saved", { exact: true })).toBeVisible();
+  await expect(page.getByText(/closing this tab clears your AI chats/)).toBeVisible();
+  page.once("dialog", (last) => void last.accept());
+});
