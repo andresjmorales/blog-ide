@@ -22,13 +22,13 @@ describe("VaultCreateDialog", () => {
     createVault.mockReset();
   });
 
-  function render() {
+  function render(onClose = () => {}) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root.render(
-        <VaultCreateDialog open onClose={() => {}} onCreated={() => {}} />
+        <VaultCreateDialog open onClose={onClose} onCreated={() => {}} />
       );
     });
   }
@@ -59,5 +59,38 @@ describe("VaultCreateDialog", () => {
       "Use at least 8 characters."
     );
     expect(createVault).not.toHaveBeenCalled();
+  });
+
+  it("closes on Esc or an outside click, but not once the recovery code is showing", async () => {
+    vi.useFakeTimers();
+    createVault.mockResolvedValue({ recoveryCode: "ABCDEFGHJKMNPQRSTVWXYZ23" });
+    const onClose = vi.fn();
+    render(onClose);
+    const leave = () =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+        container
+          .querySelector<HTMLButtonElement>("[aria-label='Dismiss dialog']")!
+          .click();
+      });
+    act(() => {
+      vi.runAllTimers();
+    });
+    leave();
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    for (const input of container.querySelectorAll<HTMLInputElement>("input[type='password']")) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+          .set!.call(input, "correct horse");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(container.textContent).toContain("Recovery code");
+    leave();
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
