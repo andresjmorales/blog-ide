@@ -350,3 +350,99 @@ describe("replies with no usable text", () => {
     expect(bodies[1].systemAddon).toContain("critique request");
   });
 });
+
+describe("@-mentioning a Notes channel", () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    host?.remove();
+    root = null;
+    host = null;
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  function type(textarea: HTMLTextAreaElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!;
+    setter.call(textarea, value);
+    textarea.setSelectionRange(value.length, value.length);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("picks a channel with @ and sends its newest notes with the message", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
+    );
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ text: "Folded them in." }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      })
+    );
+    const loadChannelMarkdown = vi.fn(
+      async () => "- [2026-12-24 08:15] tie the ending back to the opening\n"
+    );
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <AiSidebar
+          essayAvailable
+          essayKey="a"
+          essayLabel="Essay A"
+          getDocumentMarkdown={() => "# Essay A\n\nBody.\n"}
+          notesChannels={[
+            { id: "g", name: "general" },
+            { id: "r", name: "reading" },
+          ]}
+          loadChannelMarkdown={loadChannelMarkdown}
+        />
+      )
+    );
+    expect(host.textContent).toContain("Type @ to add a Notes channel");
+
+    const textarea = host.querySelector("textarea")!;
+    await act(async () => type(textarea, "Use my notes in @ge"));
+    const options = host.querySelectorAll('[role="option"]');
+    expect(options).toHaveLength(1);
+    expect(options[0].textContent).toContain("@general");
+
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+    expect(textarea.value).toBe("Use my notes in @general ");
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Remove @general"]')).not.toBeNull();
+
+    await act(async () => {
+      host!.querySelector("form")!.requestSubmit();
+    });
+    await act(async () => {});
+
+    expect(loadChannelMarkdown).toHaveBeenCalledWith("g");
+    const sent = bodies[0].messages.at(-1)!;
+    expect(sent.role).toBe("user");
+    expect(String(sent.content)).toContain('<notes channel="general" notes="1">');
+    expect(String(sent.content)).toContain("tie the ending back to the opening");
+    expect(String(sent.content)).toMatch(/Use my notes in @general\s*$/);
+    expect(host.textContent).toContain("@general · 1 note");
+    expect(host.textContent).toContain("Folded them in.");
+    // Chips clear once the message is sent.
+    expect(host.querySelector('[aria-label="Remove @general"]')).toBeNull();
+  });
+});
