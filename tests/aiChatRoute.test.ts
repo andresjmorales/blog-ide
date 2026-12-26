@@ -321,3 +321,68 @@ describe("stopping a reply", () => {
     expect(signal?.aborted).toBe(true);
   });
 });
+
+describe("Library PDFs in a message", () => {
+  const pdfBase64 = btoa("%PDF-1.7 tiny");
+  const withPdfs = (parts: unknown[]) => [
+    { role: "user" as const, content: [...parts, { type: "text", text: "Summarize it" }] },
+  ] as Parameters<typeof chatCompletion>[0]["messages"];
+
+  it("passes a PDF link and an inline PDF to Anthropic as documents", async () => {
+    upstream = sse(textDelta("ok"), stop("end_turn"));
+    await chatCompletion({
+      messages: withPdfs([
+        { type: "document", source: "url", url: "https://store.example/a.pdf?token=x", title: "A.pdf" },
+        { type: "document", source: "base64", mediaType: "application/pdf", data: pdfBase64, title: "B.pdf" },
+      ]),
+    });
+    expect(sent[0].body.messages[0].content).toEqual([
+      { type: "document", title: "A.pdf", source: { type: "url", url: "https://store.example/a.pdf?token=x" } },
+      {
+        type: "document",
+        title: "B.pdf",
+        source: { type: "base64", media_type: "application/pdf", data: pdfBase64 },
+      },
+      { type: "text", text: "Summarize it" },
+    ]);
+  });
+
+  it("drops malformed PDFs and caps them per request", async () => {
+    upstream = sse(textDelta("ok"), stop("end_turn"));
+    const good = { type: "document", source: "base64", mediaType: "application/pdf", data: pdfBase64, title: "ok.pdf" };
+    await chatCompletion({
+      messages: withPdfs([
+        { type: "document", source: "url", url: "http://insecure.example/a.pdf", title: "x" },
+        { type: "document", source: "base64", mediaType: "text/html", data: pdfBase64, title: "x" },
+        { type: "document", source: "base64", mediaType: "application/pdf", data: "not base64!", title: "x" },
+        good,
+        good,
+        good,
+        good,
+        good,
+      ]),
+    });
+    const content = sent[0].body.messages[0].content as Array<{ type: string }>;
+    expect(content.filter((part) => part.type === "document")).toHaveLength(4);
+  });
+
+  it("sends inline PDFs to OpenAI as files and notes links it can't take", async () => {
+    localStorage.setItem("blogide.aiKeys", JSON.stringify({ openai: "sk-test" }));
+    upstream = () =>
+      new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
+    await chatCompletion({
+      messages: withPdfs([
+        { type: "document", source: "base64", mediaType: "application/pdf", data: pdfBase64, title: "B.pdf" },
+        { type: "document", source: "url", url: "https://store.example/a.pdf", title: "A.pdf" },
+      ]),
+    });
+    expect(sent[0].body.messages[0].content).toEqual([
+      {
+        type: "file",
+        file: { filename: "B.pdf", file_data: `data:application/pdf;base64,${pdfBase64}` },
+      },
+      { type: "text", text: "[The PDF “A.pdf” was attached but could not be sent to this provider.]" },
+      { type: "text", text: "Summarize it" },
+    ]);
+  });
+});

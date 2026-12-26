@@ -82,8 +82,8 @@ in the browser before they're stored.
 **Optional AI.** Bring your own Anthropic or OpenAI key (kept on the
 device) for a chat sidebar that can critique, tighten, or rewrite a
 selection and apply the change as a diff. Save prompts you reuse as your own
-quick actions, and type @ to bring a Notes channel's newest notes into the
-chat.
+quick actions, and type @ to bring a Notes channel's newest notes or a
+Library PDF into the chat.
 
 It also installs as an app (PWA): long-press the icon for Notes, AI or
 Library, or share a link to BlogIDE from another app to save it to the

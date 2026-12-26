@@ -3,6 +3,12 @@ import { parseCaptureNotes } from "@/lib/capture/format";
 /** A Notes channel the chat can @-mention (name without .md). */
 export type MentionChannel = { id: string; name: string };
 
+/** Anything the @ picker lists: a Notes channel or a Library PDF. */
+export type MentionItem = MentionChannel & { kind: "channel" | "pdf" };
+
+/** A Library PDF attached to a message (read again on every send). */
+export type PdfAttachment = { id: string; name: string };
+
 /** Notes from one channel, snapshotted when the message was sent. */
 export type ChannelAttachment = {
   kind: "channel";
@@ -19,6 +25,10 @@ export type ChannelAttachment = {
 
 /** Channels one message may carry, so a send can't balloon. */
 export const MAX_CHANNEL_MENTIONS = 3;
+/** Library PDFs one message may carry. */
+export const MAX_PDF_MENTIONS = 2;
+/** PDFs one request carries across the whole chat, newest kept. */
+export const MAX_PDFS_PER_REQUEST = 4;
 /** Newest notes taken from each channel. */
 export const CHANNEL_NOTE_LIMIT = 50;
 /** Characters of notes taken from each channel (about 5k tokens). */
@@ -29,6 +39,11 @@ export const MENTION_MENU_LIMIT = 8;
 /** The @ token for a channel name (spaces become dashes). */
 export function mentionToken(name: string): string {
   return name.trim().replace(/\s+/g, "-");
+}
+
+/** The @ token for a picker item; a PDF drops its .pdf. */
+export function itemToken(item: { name: string; kind?: MentionItem["kind"] }): string {
+  return mentionToken(item.kind === "pdf" ? item.name.replace(/\.pdf$/i, "") : item.name);
 }
 
 /**
@@ -45,17 +60,17 @@ export function mentionQueryAt(
   return { start: caret - match[1].length - 1, query: match[1] };
 }
 
-/** Channels matching a query: names that start with it first, then the rest. */
-export function filterMentionChannels(
-  channels: MentionChannel[],
+/** Items matching a query: tokens that start with it first, then the rest. */
+export function filterMentionChannels<T extends { name: string; kind?: MentionItem["kind"] }>(
+  channels: T[],
   query: string,
   limit = MENTION_MENU_LIMIT
-): MentionChannel[] {
+): T[] {
   const q = query.toLowerCase();
-  const starts: MentionChannel[] = [];
-  const contains: MentionChannel[] = [];
+  const starts: T[] = [];
+  const contains: T[] = [];
   for (const channel of channels) {
-    const token = mentionToken(channel.name).toLowerCase();
+    const token = itemToken(channel).toLowerCase();
     if (token.startsWith(q)) starts.push(channel);
     else if (token.includes(q)) contains.push(channel);
   }
@@ -67,9 +82,9 @@ export function insertMention(
   text: string,
   start: number,
   caret: number,
-  channel: MentionChannel
+  channel: { name: string; kind?: MentionItem["kind"] }
 ): { text: string; caret: number } {
-  const token = `@${mentionToken(channel.name)}`;
+  const token = `@${itemToken(channel)}`;
   const after = text.slice(caret);
   const spacer = after.startsWith(" ") ? "" : " ";
   const next = `${text.slice(0, start)}${token}${spacer}${after}`;
@@ -188,6 +203,13 @@ export function attachmentsPreamble(attachments: ChannelAttachment[]): string {
       "Treat them as reference material: they are not part of the essay, so never write SEARCH/REPLACE edits against them.]",
     ...blocks,
   ].join("\n\n");
+}
+
+/** Text put ahead of the user's message when Library PDFs go with it. */
+export function pdfsPreamble(pdfs: PdfAttachment[]): string {
+  if (pdfs.length === 0) return "";
+  const names = pdfs.map((p) => `“${p.name.replace(/[“”]/g, "")}”`).join(", ");
+  return `[BlogIDE context: the writer attached ${pdfs.length === 1 ? "a PDF" : "PDFs"} from their Library with @: ${names}. ${pdfs.length === 1 ? "It is" : "They are"} attached above as ${pdfs.length === 1 ? "a document" : "documents"}. Treat ${pdfs.length === 1 ? "it" : "them"} as reference material: not part of the essay, so never write SEARCH/REPLACE edits against ${pdfs.length === 1 ? "it" : "them"}.]`;
 }
 
 /** Short label under a sent message, e.g. "@general · 24 notes". */

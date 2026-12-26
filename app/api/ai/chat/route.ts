@@ -13,7 +13,9 @@ export const runtime = "nodejs";
 type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; source: "url"; url: string }
-  | { type: "image"; source: "base64"; mediaType: string; data: string };
+  | { type: "image"; source: "base64"; mediaType: string; data: string }
+  | { type: "document"; source: "url"; url: string; title: string }
+  | { type: "document"; source: "base64"; mediaType: "application/pdf"; data: string; title: string };
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -31,9 +33,25 @@ const REFUSAL_ERROR =
   "Claude's safety filter declined this request. Try rewording it or picking another model.";
 const MAX_IMAGES_PER_REQUEST = 20;
 const IMAGE_MEDIA = /^image\/(png|jpeg|gif|webp)$/;
+/** Library PDFs @-mentioned in the chat (see lib/ai/pdfs.ts). */
+const MAX_DOCUMENTS_PER_REQUEST = 4;
+/** About 3.4 MB of PDF once decoded; larger ones go by URL. */
+const MAX_DOCUMENT_BASE64_CHARS = 4_600_000;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
-/** Keep well-formed parts only; cap images so a request can't balloon. */
-function sanitizeParts(content: ChatMessage["content"], budget: { images: number }): ContentPart[] {
+type PartBudget = { images: number; documents: number };
+
+function newBudget(): PartBudget {
+  return { images: MAX_IMAGES_PER_REQUEST, documents: MAX_DOCUMENTS_PER_REQUEST };
+}
+
+function documentTitle(value: unknown): string {
+  const title = typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, " ").trim() : "";
+  return (title || "document.pdf").slice(0, 200);
+}
+
+/** Keep well-formed parts only; cap images and PDFs so a request can't balloon. */
+function sanitizeParts(content: ChatMessage["content"], budget: PartBudget): ContentPart[] {
   if (typeof content === "string") return [{ type: "text", text: content }];
   if (!Array.isArray(content)) return [];
   const parts: ContentPart[] = [];
@@ -41,6 +59,24 @@ function sanitizeParts(content: ChatMessage["content"], budget: { images: number
     if (!part || typeof part !== "object") continue;
     if (part.type === "text" && typeof part.text === "string") {
       parts.push({ type: "text", text: part.text });
+      continue;
+    }
+    if (part.type === "document") {
+      if (budget.documents <= 0) continue;
+      const title = documentTitle(part.title);
+      if (part.source === "url" && typeof part.url === "string" && /^https:\/\//i.test(part.url)) {
+        parts.push({ type: "document", source: "url", url: part.url, title });
+        budget.documents -= 1;
+      } else if (
+        part.source === "base64" &&
+        part.mediaType === "application/pdf" &&
+        typeof part.data === "string" &&
+        part.data.length <= MAX_DOCUMENT_BASE64_CHARS &&
+        BASE64_RE.test(part.data)
+      ) {
+        parts.push({ type: "document", source: "base64", mediaType: "application/pdf", data: part.data, title });
+        budget.documents -= 1;
+      }
       continue;
     }
     if (part.type !== "image" || budget.images <= 0) continue;
@@ -69,7 +105,7 @@ function textOf(content: ChatMessage["content"]): string {
 }
 
 function anthropicMessages(body: Body) {
-  const budget = { images: MAX_IMAGES_PER_REQUEST };
+  const budget = newBudget();
   return body.messages
     .filter((m) => m.role === "user" || m.role === "assistant")
     .map((m) => {
@@ -78,16 +114,25 @@ function anthropicMessages(body: Body) {
       }
       return {
         role: m.role,
-        content: sanitizeParts(m.content, budget).map((part) =>
-          part.type === "text"
-            ? { type: "text", text: part.text }
-            : part.source === "url"
-              ? { type: "image", source: { type: "url", url: part.url } }
-              : {
-                  type: "image",
-                  source: { type: "base64", media_type: part.mediaType, data: part.data },
-                }
-        ),
+        content: sanitizeParts(m.content, budget).map((part) => {
+          if (part.type === "text") return { type: "text", text: part.text };
+          if (part.type === "document") {
+            return {
+              type: "document",
+              title: part.title,
+              source:
+                part.source === "url"
+                  ? { type: "url", url: part.url }
+                  : { type: "base64", media_type: part.mediaType, data: part.data },
+            };
+          }
+          return part.source === "url"
+            ? { type: "image", source: { type: "url", url: part.url } }
+            : {
+                type: "image",
+                source: { type: "base64", media_type: part.mediaType, data: part.data },
+              };
+        }),
       };
     });
 }
@@ -151,26 +196,40 @@ function anthropicRequest(
 }
 
 function openAiMessages(body: Body) {
-  const budget = { images: MAX_IMAGES_PER_REQUEST };
+  const budget = newBudget();
   const messages: Array<{ role: string; content: unknown }> = body.messages.map((m) => {
     if (typeof m.content === "string" || m.role !== "user") {
       return { role: m.role, content: textOf(m.content) };
     }
     return {
       role: m.role,
-      content: sanitizeParts(m.content, budget).map((part) =>
-        part.type === "text"
-          ? { type: "text", text: part.text }
-          : {
-              type: "image_url",
-              image_url: {
-                url:
-                  part.source === "url"
-                    ? part.url
-                    : `data:${part.mediaType};base64,${part.data}`,
-              },
-            }
-      ),
+      content: sanitizeParts(m.content, budget).map((part) => {
+        if (part.type === "text") return { type: "text", text: part.text };
+        if (part.type === "document") {
+          // Chat Completions takes PDFs inline only; the client sends base64.
+          return part.source === "base64"
+            ? {
+                type: "file",
+                file: {
+                  filename: part.title,
+                  file_data: `data:application/pdf;base64,${part.data}`,
+                },
+              }
+            : {
+                type: "text",
+                text: `[The PDF “${part.title}” was attached but could not be sent to this provider.]`,
+              };
+        }
+        return {
+          type: "image_url",
+          image_url: {
+            url:
+              part.source === "url"
+                ? part.url
+                : `data:${part.mediaType};base64,${part.data}`,
+          },
+        };
+      }),
     };
   });
   const system = [body.system, body.systemAddon].filter(Boolean).join("\n\n");

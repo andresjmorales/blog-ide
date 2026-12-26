@@ -128,7 +128,9 @@ export function HelpPanel({ open, onClose }: Props) {
             that panel (new channel, open channel doc, rename, trash), not from
             the Files tree. In the AI chat, type <code>@</code> and pick a
             channel (or type its name, like <code>@general</code>) to send its
-            newest notes with that message. On phone, the header Notes button opens capture mode;
+            newest notes with that message; @ also lists Library PDFs, which go to
+            the model as files (by link with an Anthropic key, otherwise inline up
+            to 3 MB). On phone, the header Notes button opens capture mode;
             Shell can open by default (Settings → Editor). A pinned
             scratchpad.md is seeded for scraps; treat it like any other essay.
             Optional Pushbullet or ntfy capture (Settings → Integrations)

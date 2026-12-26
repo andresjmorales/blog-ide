@@ -446,3 +446,99 @@ describe("@-mentioning a Notes channel", () => {
     expect(host.querySelector('[aria-label="Remove @general"]')).toBeNull();
   });
 });
+
+describe("@-mentioning a Library PDF", () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    host?.remove();
+    root = null;
+    host = null;
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  function type(textarea: HTMLTextAreaElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!;
+    setter.call(textarea, value);
+    textarea.setSelectionRange(value.length, value.length);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("sends the PDF as a document and again on the follow-up", async () => {
+    localStorage.setItem(
+      "blogide.aiKeys",
+      JSON.stringify({ anthropic: "sk-ant-test-key-1234" })
+    );
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ text: "Read it." }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      })
+    );
+    const loadPdfPart = vi.fn(async (_id: string, options: { preferUrl: boolean }) => ({
+      type: "document" as const,
+      source: "url" as const,
+      url: `https://store.example/smith.pdf?fresh=${options.preferUrl}`,
+      title: "Smith 2020.pdf",
+    }));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <AiSidebar
+          essayAvailable
+          essayKey="a"
+          essayLabel="Essay A"
+          getDocumentMarkdown={() => "# Essay A\n\nBody.\n"}
+          notesChannels={[{ id: "g", name: "general" }]}
+          loadChannelMarkdown={async () => ""}
+          libraryPdfs={[{ id: "p1", name: "Smith 2020.pdf" }]}
+          loadPdfPart={loadPdfPart}
+        />
+      )
+    );
+    const textarea = host.querySelector("textarea")!;
+    await act(async () => type(textarea, "What does @smi"));
+    const option = host.querySelector('[role="option"]')!;
+    expect(option.textContent).toContain("@Smith-2020");
+    expect(option.textContent).toContain("Library PDF");
+    await act(async () => {
+      option.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => type(textarea, `${textarea.value}say?`));
+    await act(async () => {
+      host!.querySelector("form")!.requestSubmit();
+    });
+    await act(async () => {});
+
+    expect(loadPdfPart).toHaveBeenCalledWith("p1", { preferUrl: true });
+    const first = bodies[0].messages.at(-1)!.content as Array<{ type: string; text?: string }>;
+    expect(first[0]).toMatchObject({ type: "document", title: "Smith 2020.pdf" });
+    expect(first.at(-1)!.text).toContain("“Smith 2020.pdf”");
+    expect(first.at(-1)!.text).toContain("What does @Smith-2020 say?");
+    expect(host.textContent).toContain("@Smith-2020 · PDF");
+
+    await act(async () => type(textarea, "And the conclusion?"));
+    await act(async () => {
+      host!.querySelector("form")!.requestSubmit();
+    });
+    await act(async () => {});
+    const resent = bodies[1].messages[0].content as Array<{ type: string }>;
+    expect(resent[0]).toMatchObject({ type: "document" });
+    expect(typeof bodies[1].messages.at(-1)!.content).toBe("string");
+    expect(loadPdfPart).toHaveBeenCalledTimes(2);
+  });
+});
