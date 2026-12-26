@@ -1678,6 +1678,10 @@ function AppShellContent({
         setSettingsTab("integrations");
         setSettingsOpen(true);
       }}
+      notesChannels={previewMode ? [] : notesChannels}
+      loadChannelMarkdown={async (channelId) =>
+        (await openDocument(channelId)).markdown
+      }
     />
   );
 

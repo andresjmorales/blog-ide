@@ -48,6 +48,20 @@ import {
   type AiEffort,
 } from "@/lib/ai/models";
 import type { AiSelection } from "@/lib/ai/selection";
+import {
+  attachmentLabel,
+  attachmentsPreamble,
+  channelAttachment,
+  filterMentionChannels,
+  findTypedMentions,
+  insertMention,
+  MAX_CHANNEL_MENTIONS,
+  mentionQueryAt,
+  mentionToken,
+  mergeMentions,
+  type ChannelAttachment,
+  type MentionChannel,
+} from "@/lib/ai/mentions";
 import { countWords, formatWordCount } from "@/lib/editor/documentStats";
 import { reviewDiff, wordDiff } from "@/lib/markdown/wordDiff";
 import { WordDiffText } from "@/components/WordDiffText";
@@ -68,6 +82,8 @@ type Message = {
   customLabel?: string;
   /** Essay images sent with this user turn. */
   imageCount?: number;
+  /** Notes channels @-mentioned in this user turn, as they were then. */
+  attachments?: ChannelAttachment[];
   /** Short status under a reply (cut off, images dropped, …). */
   notice?: string;
   /** Model and tokens behind this reply. */
@@ -114,6 +130,10 @@ type Props = {
   essayKey?: string | null;
   /** Open essay's title for the context label. */
   essayLabel?: string | null;
+  /** Notes channels the composer can @-mention. */
+  notesChannels?: MentionChannel[];
+  /** Read a Notes channel's current markdown (local-first). */
+  loadChannelMarkdown?: (channelId: string) => Promise<string>;
 };
 
 type Thread = { messages: Message[]; undo: UndoState | null };
@@ -154,6 +174,8 @@ export function AiSidebar({
   onOpenSettings,
   essayKey = null,
   essayLabel = null,
+  notesChannels = [],
+  loadChannelMarkdown,
 }: Props) {
   // Always start empty so SSR and the first client paint match; load keys after mount.
   const [keys, setKeys] = useState<AiKeys>({});
@@ -174,6 +196,14 @@ export function AiSidebar({
   /** Word count of the live editor selection, refreshed when the panel is approached. */
   const [selectionWords, setSelectionWords] = useState<number | null>(null);
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
+  /** Channels picked with @ for the next message (shown as chips). */
+  const [mentions, setMentions] = useState<MentionChannel[]>([]);
+  /** Open @ picker: where its query starts, and the highlighted row. */
+  const [mentionMenu, setMentionMenu] = useState<{
+    start: number;
+    query: string;
+    index: number;
+  } | null>(null);
   const [undo, setUndo] = useState<UndoState | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -385,12 +415,32 @@ export function AiSidebar({
     forceScope?: "essay" | "selection";
     /** Thread to continue from (Retry drops the last exchange). */
     base?: Message[];
+    /** Notes channels to read and attach to this message. */
+    mentionChannels?: MentionChannel[];
+    /** Already-read attachments (Retry sends the same notes again). */
+    attachments?: ChannelAttachment[];
   }) {
     const trimmed = opts.userText.trim();
     if (!trimmed || busy) return;
     setError(null);
     setPendingApply(null);
     setBusy(true);
+
+    const notices: string[] = [];
+    let attachments = opts.attachments ?? [];
+    if (!opts.attachments && opts.mentionChannels?.length && loadChannelMarkdown) {
+      const read = await Promise.all(
+        opts.mentionChannels.map(async (channel) => {
+          try {
+            return channelAttachment(channel, await loadChannelMarkdown(channel.id));
+          } catch {
+            notices.push(`Couldn't read @${mentionToken(channel.name)}, so its notes weren't sent.`);
+            return null;
+          }
+        })
+      );
+      attachments = read.filter((a): a is ChannelAttachment => a !== null);
+    }
 
     const action = opts.actionId
       ? AI_ACTIONS.find((a) => a.id === opts.actionId)
@@ -422,6 +472,7 @@ export function AiSidebar({
       actionId: opts.actionId,
       customLabel: opts.customLabel,
       imageCount: images.parts.length || undefined,
+      attachments: attachments.length > 0 ? attachments : undefined,
     };
     // A reply stopped before its first word is blank; providers reject those.
     const earlier = (opts.base ?? messages).filter(
@@ -444,6 +495,8 @@ export function AiSidebar({
       },
     ]);
     setInput("");
+    setMentions([]);
+    setMentionMenu(null);
 
     const system = buildSystem({
       scope,
@@ -461,7 +514,8 @@ export function AiSidebar({
         // essay it's given is always the current one, so without this a
         // follow-up reads "those errors aren't in the essay".
         const note = i > 0 && m.role === "user" ? appliedEditsNote(history[i - 1]) : "";
-        const text = note ? `${note}\n\n${m.content}` : m.content;
+        const preamble = m.attachments ? attachmentsPreamble(m.attachments) : "";
+        const text = [preamble, note, m.content].filter(Boolean).join("\n\n");
         if (m.id === userMessage.id && withImages && images.parts.length > 0) {
           const parts: ChatContentPart[] = [
             ...images.parts,
@@ -472,7 +526,6 @@ export function AiSidebar({
         return { role: m.role, content: text };
       });
 
-    const notices: string[] = [];
     if (images.skipped > 0) {
       notices.push(
         `${images.skipped} image${images.skipped === 1 ? "" : "s"} not sent (not a public https image, or over the limit).`
@@ -559,7 +612,47 @@ export function AiSidebar({
   }
 
   async function send(text: string) {
-    await runChat({ userText: text });
+    await runChat({
+      userText: text,
+      mentionChannels: mergeMentions(mentions, findTypedMentions(text, notesChannels)),
+    });
+  }
+
+  const mentionOptions = mentionMenu
+    ? filterMentionChannels(notesChannels, mentionMenu.query)
+    : [];
+
+  function updateMentionMenu(value: string, caret: number) {
+    const found = notesChannels.length > 0 ? mentionQueryAt(value, caret) : null;
+    setMentionMenu((current) =>
+      found
+        ? {
+            ...found,
+            index:
+              current && current.start === found.start && current.query === found.query
+                ? current.index
+                : 0,
+          }
+        : null
+    );
+  }
+
+  function pickMention(channel: MentionChannel) {
+    const el = textareaRef.current;
+    if (!mentionMenu || !el) return;
+    const caret = el.selectionStart ?? input.length;
+    const next = insertMention(input, mentionMenu.start, caret, channel);
+    setInput(next.text);
+    setMentionMenu(null);
+    setMentions((current) =>
+      current.some((c) => c.id === channel.id) || current.length >= MAX_CHANNEL_MENTIONS
+        ? current
+        : [...current, channel]
+    );
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
   }
 
   function retryLast() {
@@ -580,6 +673,7 @@ export function AiSidebar({
       forceScope: wasAction ? last.scope : undefined,
       forceIncludeEssay: wasAction ? true : undefined,
       base: messages.slice(0, userIndex),
+      attachments: last.attachments,
     });
   }
 
@@ -987,6 +1081,13 @@ export function AiSidebar({
                   Each essay keeps its own chat until you close the tab (a reload
                   keeps it); switching essays switches chats.
                 </li>
+                {notesChannels.length > 0 && (
+                  <li>
+                    Type @ to add a Notes channel, like @
+                    {mentionToken(notesChannels[0].name)}: its newest notes go
+                    with that message.
+                  </li>
+                )}
               </ul>
             </div>
           )}
@@ -1100,10 +1201,62 @@ export function AiSidebar({
               +
             </button>
           </div>
+          {mentions.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1" aria-label="Attached Notes channels">
+              {mentions.map((channel) => (
+                <span
+                  key={channel.id}
+                  className="ai-mention-chip inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[0.7rem] text-foreground"
+                  title={`The newest notes in ${channel.name} go with your next message`}
+                >
+                  @{mentionToken(channel.name)}
+                  <button
+                    type="button"
+                    className="text-muted hover:text-accent"
+                    aria-label={`Remove @${mentionToken(channel.name)}`}
+                    onClick={() =>
+                      setMentions((current) => current.filter((c) => c.id !== channel.id))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="relative">
+          {mentionMenu && mentionOptions.length > 0 && (
+            <ul
+              role="listbox"
+              aria-label="Notes channels"
+              className="ai-mention-menu absolute bottom-full left-0 z-20 mb-1 max-h-48 w-full overflow-y-auto rounded border border-border bg-background py-1 text-xs shadow-lg"
+            >
+              {mentionOptions.map((channel, index) => (
+                <li
+                  key={channel.id}
+                  role="option"
+                  aria-selected={index === mentionMenu.index}
+                  className={`cursor-pointer px-2.5 py-1 ${
+                    index === mentionMenu.index ? "bg-accent/15 text-foreground" : "text-muted"
+                  }`}
+                  // Keep focus in the composer so the caret stays put.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickMention(channel)}
+                >
+                  @{mentionToken(channel.name)}
+                  <span className="ml-1.5 text-[0.65rem] text-muted">Notes channel</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <textarea
             ref={textareaRef}
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              updateMentionMenu(event.target.value, event.target.selectionStart ?? event.target.value.length);
+            }}
+            onBlur={() => setMentionMenu(null)}
             rows={2}
             placeholder={
               usingSelection
@@ -1114,12 +1267,36 @@ export function AiSidebar({
             }
             className="ai-composer mb-2 w-full resize-none rounded border border-border bg-background px-2.5 py-2 text-xs outline-none focus:border-accent"
             onKeyDown={(event) => {
+              if (mentionMenu && mentionOptions.length > 0) {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  const step = event.key === "ArrowDown" ? 1 : -1;
+                  setMentionMenu({
+                    ...mentionMenu,
+                    index:
+                      (mentionMenu.index + step + mentionOptions.length) % mentionOptions.length,
+                  });
+                  return;
+                }
+                if ((event.key === "Enter" || event.key === "Tab") && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  pickMention(mentionOptions[mentionMenu.index] ?? mentionOptions[0]);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setMentionMenu(null);
+                  return;
+                }
+              }
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 void send(input);
               }
             }}
           />
+          </div>
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <ContextToggle
@@ -1263,13 +1440,14 @@ function UserBody({ message }: { message: Message }) {
       ) : (
         <div className="whitespace-pre-wrap">{message.content}</div>
       )}
-      {(scopeNote || message.imageCount) && (
+      {(scopeNote || message.imageCount || message.attachments?.length) && (
         <div className="mt-1 text-[0.65rem] text-muted">
           {[
             scopeNote,
             message.imageCount
               ? `${message.imageCount} image${message.imageCount === 1 ? "" : "s"}`
               : null,
+            ...(message.attachments ?? []).map(attachmentLabel),
           ]
             .filter(Boolean)
             .join(" · ")}
