@@ -13,13 +13,13 @@ export type DiffLine = {
 const MAX_LCS_CELLS = 4_000_000;
 
 /** One aligned step: a kept pair, or a line only one side has. */
-type LineStep =
+export type LineStep =
   | { type: "context"; a: number; b: number }
   | { type: "remove"; a: number }
   | { type: "add"; b: number };
 
 /** Align two files by line. Lines match when their keys are equal. */
-function alignLines(a: string[], b: string[]): LineStep[] {
+export function alignLines(a: string[], b: string[]): LineStep[] {
   // Shared head / tail never need the LCS table (most edits are local).
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) {

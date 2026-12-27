@@ -259,6 +259,24 @@ export function parseBody(body: string): JSONContent {
   return doc;
 }
 
+/**
+ * Unreferenced definitions as written, except that one whose label is now a
+ * live footnote's number moves to the next free number. Two definitions with
+ * one label would give the live footnote the unreferenced note's text.
+ */
+function orphanDefinitions(orphans: OrphanFootnote[], live: number): string[] {
+  const isLive = (label: string) =>
+    /^[1-9]\d*$/.test(label) && Number(label) <= live;
+  const taken = new Set(orphans.map((orphan) => orphan.label));
+  let free = live;
+  return orphans.map(({ label, raw }) => {
+    if (!isLive(label)) return raw;
+    do free += 1;
+    while (taken.has(String(free)));
+    return `[^${free}]${raw.slice(`[^${label}]`.length)}`;
+  });
+}
+
 /** Serialize TipTap JSON back to a markdown body. */
 export function serializeBody(doc: JSONContent): string {
   let serialized = preserveUnstableEmphasis(
@@ -284,7 +302,7 @@ export function serializeBody(doc: JSONContent): string {
   const orphans = Array.isArray(doc.attrs?.orphanFootnotes)
     ? (doc.attrs.orphanFootnotes as OrphanFootnote[])
     : [];
-  const footer = [...definitions, ...orphans.map((orphan) => orphan.raw)];
+  const footer = [...definitions, ...orphanDefinitions(orphans, number)];
   const withFooter =
     footer.length === 0
       ? body

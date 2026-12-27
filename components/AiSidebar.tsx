@@ -68,6 +68,11 @@ import {
   type MentionItem,
   type PdfAttachment,
 } from "@/lib/ai/mentions";
+import {
+  applyNotedPatch,
+  listNoteRefs,
+  type NoteRef,
+} from "@/lib/ai/footnotePatch";
 import type { ChatDocumentPart } from "@/lib/ai/pdfs";
 import { countWords, formatWordCount } from "@/lib/editor/documentStats";
 import { reviewDiff, wordDiff } from "@/lib/markdown/wordDiff";
@@ -102,6 +107,10 @@ type Message = {
   patchStatus?: Record<number, PatchStatus>;
   /** Essay footnotes the model saw, so chat can show notes it only cites. */
   essayNotes?: Record<string, string>;
+  /** The essay's footnotes as numbered when this reply was written. */
+  seenNotes?: NoteRef[];
+  /** `seenNotes` after this reply's applied edits (Undo clears it). */
+  patchedNotes?: NoteRef[];
   /** Whole-reply apply (rewrite / selection / title) went through. */
   applied?: boolean;
 };
@@ -536,6 +545,9 @@ export function AiSidebar({
         essayNotes: resolved.essayMarkdown
           ? footnoteNotes(resolved.essayMarkdown)
           : undefined,
+        seenNotes: resolved.essayMarkdown
+          ? listNoteRefs(resolved.essayMarkdown)
+          : undefined,
       },
     ]);
     setInput("");
@@ -835,6 +847,7 @@ export function AiSidebar({
       updateMessage(undo.messageId, () => ({
         applied: false,
         patchStatus: undefined,
+        patchedNotes: undefined,
       }));
     }
     setUndo(null);
@@ -850,20 +863,31 @@ export function AiSidebar({
       (s): s is Extract<typeof s, { type: "patch" }> => s.type === "patch"
     );
     let next = essay;
+    let notes = message.patchedNotes ?? message.seenNotes;
     const status: Record<number, PatchStatus> = { ...(message.patchStatus ?? {}) };
     let applied = 0;
     for (const patch of patches) {
       if (!indexes.includes(patch.index)) continue;
-      const range = findPatchRange(next, patch.search);
-      if (!range) {
+      const result = applyNotedPatch({
+        essay: next,
+        search: patch.search,
+        replace: patch.replace,
+        notes,
+        original: message.seenNotes,
+      });
+      if (!result) {
         status[patch.index] = "missing";
         continue;
       }
-      next = next.slice(0, range.from) + patch.replace + next.slice(range.to);
+      next = result.markdown;
+      notes = result.notes;
       status[patch.index] = "applied";
       applied += 1;
     }
-    updateMessage(message.id, () => ({ patchStatus: status }));
+    updateMessage(message.id, () => ({
+      patchStatus: status,
+      ...(applied > 0 ? { patchedNotes: notes } : {}),
+    }));
     if (applied > 0) {
       setError(null);
       commitEssay(message.id, essay, next);

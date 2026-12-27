@@ -30,7 +30,11 @@ import {
   type CopyeditKind,
   type CopyeditSuggestion,
 } from "@/lib/ai/copyedit";
-import { findPatchRange } from "@/lib/ai/apply";
+import {
+  applyNotedPatch,
+  listNoteRefs,
+  type NoteRef,
+} from "@/lib/ai/footnotePatch";
 import { chatCompletion } from "@/lib/ai/client";
 import { getActiveProvider, loadAiKeys } from "@/lib/ai/keys";
 import { wordDiff } from "@/lib/markdown/wordDiff";
@@ -474,6 +478,8 @@ function AiTab({
   } | null>(null);
   const [states, setStates] = useState<Record<number, SuggestionState>>({});
   const abortRef = useRef<AbortController | null>(null);
+  /** Footnotes as the fixes number them: when asked, and after each fix. */
+  const notesRef = useRef<{ original: NoteRef[]; now?: NoteRef[] }>({ original: [] });
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -487,6 +493,8 @@ function AiTab({
 
   async function run(kind: CopyeditKind) {
     const essay = getMarkdown();
+    const original = listNoteRefs(essay);
+    notesRef.current = { original, now: original };
     const selectionText =
       editor && !editor.state.selection.empty
         ? editor.state.doc.textBetween(
@@ -532,43 +540,73 @@ function AiTab({
     }
   }
 
-  /** Rich-text first (keeps undo + marks); markdown fallback for syntax. */
-  function apply(suggestion: CopyeditSuggestion): boolean {
-    const replacement =
-      suggestion.search !== suggestion.search.trim()
-        ? suggestion.replace.trim()
-        : suggestion.replace;
-    if (editor && isPlainTextPatch(suggestion)) {
+  /**
+   * Rich-text first (keeps undo + marks); markdown fallback for syntax. The
+   * markdown fixes go in together: the editor only shows an applied essay
+   * after it re-renders, so reading it back in between would lose the first.
+   * Returns the indexes that applied.
+   */
+  function apply(suggestions: CopyeditSuggestion[]): Set<number> {
+    const applied = new Set<number>();
+    const asMarkdown: CopyeditSuggestion[] = [];
+    const replacementFor = ({ search, replace }: CopyeditSuggestion) =>
+      search !== search.trim() ? replace.trim() : replace;
+    for (const suggestion of suggestions) {
+      if (!editor || !isPlainTextPatch(suggestion)) {
+        asMarkdown.push(suggestion);
+        continue;
+      }
       const range = locatePlainText(editor.state.doc, suggestion.search);
-      if (!range) return false;
+      if (!range) continue;
+      const replacement = replacementFor(suggestion);
       const { state } = editor;
       const marks = state.doc.nodeAt(range.from)?.marks ?? [];
       const tr = replacement
         ? state.tr.replaceWith(range.from, range.to, state.schema.text(replacement, marks))
         : state.tr.delete(range.from, range.to);
       editor.view.dispatch(tr);
-      return true;
+      applied.add(suggestion.index);
     }
-    const markdown = getMarkdown();
-    const range = findPatchRange(markdown, suggestion.search);
-    if (!range) return false;
-    applyMarkdown(markdown.slice(0, range.from) + replacement + markdown.slice(range.to));
-    return true;
+    if (asMarkdown.length === 0) return applied;
+
+    const before = getMarkdown();
+    let markdown = before;
+    for (const suggestion of asMarkdown) {
+      const result = applyNotedPatch({
+        essay: markdown,
+        search: suggestion.search,
+        replace: replacementFor(suggestion),
+        notes: notesRef.current.now,
+        original: notesRef.current.original,
+      });
+      if (!result) continue;
+      markdown = result.markdown;
+      notesRef.current.now = result.notes;
+      applied.add(suggestion.index);
+    }
+    if (markdown !== before) applyMarkdown(markdown);
+    return applied;
+  }
+
+  function applyAndMark(suggestions: CopyeditSuggestion[]) {
+    const applied = apply(suggestions);
+    setStates((current) => {
+      const next = { ...current };
+      for (const { index } of suggestions) {
+        next[index] = applied.has(index) ? "applied" : "missing";
+      }
+      return next;
+    });
   }
 
   function applyOne(suggestion: CopyeditSuggestion) {
-    const ok = apply(suggestion);
-    setStates((current) => ({ ...current, [suggestion.index]: ok ? "applied" : "missing" }));
+    applyAndMark([suggestion]);
   }
 
   function applyAll() {
-    if (!result) return;
-    const next = { ...states };
-    for (const suggestion of result.suggestions) {
-      if ((next[suggestion.index] ?? "open") !== "open") continue;
-      next[suggestion.index] = apply(suggestion) ? "applied" : "missing";
-    }
-    setStates(next);
+    applyAndMark(
+      result?.suggestions.filter((s) => (states[s.index] ?? "open") === "open") ?? []
+    );
   }
 
   function find(suggestion: CopyeditSuggestion) {
