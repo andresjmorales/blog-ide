@@ -175,7 +175,10 @@ export function HelpPanel({ open, onClose }: Props) {
             </li>
             <li>
               <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>H</kbd>: find / replace
-              (soft highlights; Enter = next match)
+              (soft highlights; Enter = next match). Choose where to look:
+              text, headings, footnotes, and, if you ask for them, link URLs
+              and code. A match in a footnote opens its card and is
+              highlighted in the sidebar and the notes list too
             </li>
             <li>
               <kbd>Ctrl</kbd>+<kbd>\</kbd>: toggle markdown split / rich text

@@ -5,6 +5,7 @@ import { generateHTML } from "@tiptap/core";
 import { createExtensions } from "@/lib/editor/extensions";
 import { parseBody } from "@/lib/markdown/pipeline";
 import { renderMathPlaceholders } from "@/lib/editor/math";
+import { useNoteFindHtml } from "@/components/useFootnoteFind";
 
 /** Shared schema — creating TipTap extensions per sidenote render is costly. */
 const SIDENOTE_EXTENSIONS = createExtensions();
@@ -29,16 +30,22 @@ export function footnoteHtml(markdown: string): string {
 export function FootnoteSidenote({
   number,
   markdown,
+  footnoteId,
   rootRef,
   onActivate,
 }: {
   number: number;
   markdown: string;
+  /** Pass it to highlight Find's matches in this copy of the note. */
+  footnoteId?: string;
   rootRef?: Ref<HTMLSpanElement>;
   /** Number or body — both scroll to the mark and open the editor. */
   onActivate?: () => void;
 }) {
-  const html = useMemo(() => footnoteHtml(markdown), [markdown]);
+  const html = useNoteFindHtml(
+    footnoteId,
+    useMemo(() => footnoteHtml(markdown), [markdown])
+  );
 
   return (
     <span

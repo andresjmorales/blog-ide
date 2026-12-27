@@ -153,6 +153,12 @@ export function FootnoteNodeView({
   const [cardZ, setCardZ] = useState(() =>
     autoOpenedFootnoteIds.has(footnoteId) ? claimFloatZ() : 40
   );
+  // Find opens the card without a click; it still belongs above the pins.
+  const [wasFindTarget, setWasFindTarget] = useState(false);
+  if (isFindTarget !== wasFindTarget) {
+    setWasFindTarget(isFindTarget);
+    if (isFindTarget) setCardZ(claimFloatZ());
+  }
   const content = String(node.attrs.content ?? "");
   // Pin or drag freezes placement; auto-placement follows the ref until then.
   const hasUserPlacedPosition = cardPositions.has(footnoteId);

@@ -6,7 +6,9 @@ import { useEditorState } from "@tiptap/react";
 import { onEditorDocChange } from "@/lib/editor/workSchedule";
 import { FootnoteSidenote } from "@/components/FootnoteSidenote";
 import { DeletedFootnotesPanel } from "@/components/DeletedFootnotesPanel";
+import { useActiveFootnoteHit } from "@/components/useFootnoteFind";
 import { PanelCaret } from "@/components/icons";
+import { scrollRectIntoScroller } from "@/lib/editor/editorScroll";
 import { openFootnoteCardNear } from "@/lib/editor/footnoteOpen";
 import {
   collectRailNotes,
@@ -272,6 +274,29 @@ export function SidenoteRail({
     };
   }, [editor, scrollRoot, linked, notes]);
 
+  // Find landed in a note: make sure the words themselves show here, also
+  // in a long note. After the essay's own scroll has moved the rail.
+  const findHit = useActiveFootnoteHit();
+  useEffect(() => {
+    if (!findHit) return;
+    let frame = 0;
+    const reveal = (framesLeft: number) => {
+      if (framesLeft > 0) {
+        frame = requestAnimationFrame(() => reveal(framesLeft - 1));
+        return;
+      }
+      const rail = railRef.current;
+      const mark = rail?.querySelector(
+        `[data-rail-id="${CSS.escape(findHit.footnoteId)}"] mark.is-current`
+      );
+      if (!rail || !mark) return;
+      const { top, height } = mark.getBoundingClientRect();
+      scrollRectIntoScroller(rail, { top, height });
+    };
+    reveal(4);
+    return () => cancelAnimationFrame(frame);
+  }, [findHit]);
+
   /**
    * Linked: scroll the essay to the marker (the rail follows) and open it.
    * Unlocked: the panes are independent, so leave the essay where it is and
@@ -361,6 +386,7 @@ export function SidenoteRail({
               <FootnoteSidenote
                 number={note.number}
                 markdown={note.content}
+                footnoteId={note.id}
                 onActivate={() =>
                   activate(
                     note.id,

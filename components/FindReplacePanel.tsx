@@ -1,24 +1,45 @@
 "use client";
 
 import { ToolbarGlyph } from "@/components/ToolbarGlyph";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import {
   findInEditor,
-  replaceAllInEditor,
+  formattableMatches,
   matchesHaveMark,
+  replaceAllInEditor,
   replaceMatch,
   toggleMarkOnMatches,
   type DocRange,
   type FindFormatMark,
 } from "@/lib/editor/findReplaceInEditor";
-import type { FindMatch, FindScope } from "@/lib/editor/findReplace";
+import {
+  ALL_FIND_TARGETS,
+  DEFAULT_FIND_TARGETS,
+  escapeRegex,
+  matchIndexFrom,
+  regexError,
+  type FindMatch,
+  type FindTargets,
+  type MatchPlace,
+} from "@/lib/editor/findReplace";
 import {
   clearFindHighlights,
+  findHighlightKey,
   scrollMatchIntoView,
   setFindHighlights,
 } from "@/lib/editor/findHighlight";
 import {
+  clearFootnoteFindHits,
+  publishFootnoteFindHits,
   setFootnoteFindSession,
   syncFootnoteFindSession,
 } from "@/lib/editor/footnoteFindBridge";
@@ -28,7 +49,6 @@ import {
   flushEditorWork,
   hasScheduledEditorWork,
   scheduleEditorWork,
-  onEditorDocChange,
 } from "@/lib/editor/workSchedule";
 import {
   insertIntoTextControl,
@@ -39,12 +59,17 @@ import {
 const SEED_QUERY_MAX_CHARS = 80;
 
 /**
- * Queries this short match nearly everywhere in a long essay, so decorating
- * every hit per keystroke lags. Wait for a brief pause; longer queries are
- * selective enough to scan instantly.
+ * Queries this short match nearly everywhere in a long essay, and so do a few
+ * longer ones ("the"). Drawing that many highlights on each keystroke lags,
+ * so both wait for a brief pause; anything else shows instantly.
  */
 const SHORT_QUERY_MAX_CHARS = 2;
+const MANY_MATCHES = 400;
 const QUERY_WORK_ID = "find-query";
+const RESCAN_WORK_ID = "find-rescan";
+
+/** Typing pause before Find opens a footnote card for the active match. */
+const FOOTNOTE_CARD_TYPING_PAUSE_MS = 400;
 
 type Props = {
   editor: Editor;
@@ -57,57 +82,52 @@ type Props = {
   focusNonce?: number;
 };
 
-type ScanResult = {
-  matches: FindMatch[];
-  error: string | null;
+type Options = {
+  query: string;
+  replacement: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  targets: FindTargets;
+  /** Find only inside this selection. */
+  range: DocRange | null;
 };
 
-function scan(
-  editor: Editor,
-  query: string,
-  regex: boolean,
-  caseSensitive: boolean,
-  scope: FindScope,
-  stickyRange: DocRange | null
-): ScanResult {
-  if (!query) return { matches: [], error: null };
-  try {
-    return {
-      matches: findInEditor(
-        editor,
-        { query, regex, caseSensitive },
-        scope,
-        stickyRange
-      ),
-      error: null,
-    };
-  } catch (err) {
-    return {
-      matches: [],
-      error: err instanceof Error ? err.message : "Invalid pattern",
-    };
-  }
+/**
+ * Ctrl+F with a new selection remounts the panel; the choices made in it
+ * should survive that, and closing and reopening it.
+ */
+let remembered: Omit<Options, "query" | "range"> = {
+  replacement: "",
+  regex: false,
+  caseSensitive: false,
+  targets: DEFAULT_FIND_TARGETS,
+};
+/** The query of a panel that is still open, for a remount to pick up. */
+let openQuery: { editor: Editor; query: string } | null = null;
+
+function remember(editor: Editor, options: Options) {
+  const { query, replacement, regex, caseSensitive, targets } = options;
+  openQuery = { editor, query };
+  remembered = { replacement, regex, caseSensitive, targets };
 }
 
-function seedQueryFromSticky(
-  editor: Editor,
-  sticky: DocRange | null
-): string {
-  if (!sticky) return "";
-  try {
-    const text = editor.state.doc.textBetween(sticky.from, sticky.to, "\n");
-    if (
-      !text ||
-      text.length > SEED_QUERY_MAX_CHARS ||
-      text.includes("\n")
-    ) {
-      return "";
-    }
-    return text;
-  } catch {
-    return "";
-  }
+function forgetQuery() {
+  openQuery = null;
 }
+
+const PLACES: { id: keyof FindTargets; label: string; title: string }[] = [
+  { id: "body", label: "Text", title: "Paragraphs, lists, quotes, tables, captions" },
+  { id: "headings", label: "Headings", title: "Headings" },
+  { id: "footnotes", label: "Footnotes", title: "The text of footnotes" },
+];
+const EXTRAS: { id: keyof FindTargets; label: string; title: string }[] = [
+  {
+    id: "links",
+    label: "Link URLs",
+    title: "Also the addresses links point to (the words of a link always count)",
+  },
+  { id: "code", label: "Code", title: "Also code spans and code blocks" },
+];
 
 /** Same faces as the toolbar's Bold / Italic / Strikethrough buttons. */
 const FORMAT_BUTTONS: { mark: FindFormatMark; name: string }[] = [
@@ -116,8 +136,48 @@ const FORMAT_BUTTONS: { mark: FindFormatMark; name: string }[] = [
   { mark: "strike", name: "Strikethrough" },
 ];
 
-/** Typing pause before Find opens a footnote card for the active match. */
-const FOOTNOTE_CARD_TYPING_PAUSE_MS = 400;
+/** A short selection is something to look for, not a place to look in. */
+function seedFromSelection(editor: Editor, range: DocRange): string {
+  const { doc } = editor.state;
+  if (range.to > doc.content.size) return "";
+  const text = doc.textBetween(range.from, range.to, "\n", "\n");
+  return text.length <= SEED_QUERY_MAX_CHARS && !text.includes("\n") ? text : "";
+}
+
+function initialOptions(
+  editor: Editor,
+  selection: DocRange | null,
+  query: string | undefined
+): Options {
+  if (query != null) {
+    // Search across essays reads the markdown, so it also finds words in
+    // addresses and code. Look there only when nothing else matches.
+    const plain = { query, regex: false, caseSensitive: false };
+    const found = findInEditor(editor, plain, DEFAULT_FIND_TARGETS).length > 0;
+    return {
+      ...plain,
+      replacement: remembered.replacement,
+      targets: found ? DEFAULT_FIND_TARGETS : ALL_FIND_TARGETS,
+      range: null,
+    };
+  }
+  const seed = selection ? seedFromSelection(editor, selection) : "";
+  const kept = openQuery?.editor === editor ? openQuery.query : "";
+  return {
+    ...remembered,
+    query: seed ? (remembered.regex ? escapeRegex(seed) : seed) : kept,
+    range: seed ? null : selection,
+  };
+}
+
+function matchCount(n: number): string {
+  return `${n.toLocaleString()} match${n === 1 ? "" : "es"}`;
+}
+
+/** Clicking a button must not take focus (or the phone keyboard) anywhere. */
+function keepFocus(event: ReactMouseEvent) {
+  event.preventDefault();
+}
 
 export function FindReplacePanel({
   editor,
@@ -126,102 +186,39 @@ export function FindReplacePanel({
   initialQuery,
   focusNonce = 0,
 }: Props) {
-  const [query, setQuery] = useState(
-    () => initialQuery ?? seedQueryFromSticky(editor, initialStickyRange)
+  const [options, setOptions] = useState<Options>(() =>
+    initialOptions(editor, initialStickyRange, initialQuery)
   );
-  const [replacement, setReplacement] = useState("");
-  const [regex, setRegex] = useState(false);
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [scope, setScope] = useState<FindScope>(
-    initialStickyRange ? "selection" : "document"
-  );
-  const [stickyRange, setStickyRange] = useState<DocRange | null>(
-    initialStickyRange
-  );
-  const [matches, setMatches] = useState<FindMatch[]>([]);
-  const [index, setIndex] = useState(0);
-  /** Latest matches / index for the close handler (Escape listener is stable). */
-  const closeStateRef = useRef({ matches: [] as FindMatch[], index: 0 });
-  useEffect(() => {
-    closeStateRef.current = { matches, index };
-  }, [matches, index]);
+  const [found, setFound] = useState<{ matches: FindMatch[]; index: number }>({
+    matches: [],
+    index: 0,
+  });
+  /** What the last action did, or why it couldn't. */
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  /** Format buttons act on every match, or only the current one. */
+  const [formatTarget, setFormatTarget] = useState<"all" | "current">("all");
+  const { matches, index } = found;
+  const { query, replacement, regex, caseSensitive, targets, range } = options;
+  const error = regexError(options);
+
+  // The essay changes under timers and editor events, where render-time
+  // values are stale. These are written together with the state above.
+  const optionsRef = useRef(options);
+  const foundRef = useRef(found);
   /** Pending footnote-card open while the query is still being typed. */
   const footnoteSyncTimerRef = useRef<number | null>(null);
   /** The writer clicked or typed in the essay after the last match was shown. */
   const userMovedRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  /** Format buttons act on every match, or only the current one. */
-  const [formatTarget, setFormatTarget] = useState<"all" | "current">("all");
+  /** Replace and format re-scan themselves, at once. */
+  const ownEditRef = useRef(false);
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
-  const activeFieldRef = useRef<"find" | "replace">("find");
-  const seededRef = useRef(query.length > 0);
-  /**
-   * Skip the `update` emitted by our own replace transactions so we can
-   * re-scan with the adjusted sticky range. Highlight-only writes do not
-   * emit `update` in TipTap (doc-only), so they must not set this flag —
-   * that used to drop the next real keystroke and flicker decorations.
-   */
-  const ignoreNextUpdateRef = useRef(false);
-  const scanArgsRef = useRef({
-    query,
-    regex,
-    caseSensitive,
-    scope,
-    stickyRange,
-    index,
-  });
-  scanArgsRef.current = {
-    query,
-    regex,
-    caseSensitive,
-    scope,
-    stickyRange,
-    index,
-  };
 
-  function focusFindField(select = true) {
-    const field =
-      activeFieldRef.current === "replace"
-        ? replaceInputRef.current
-        : findInputRef.current;
-    field?.focus({ preventScroll: true });
-    if (select && field === findInputRef.current) {
-      field?.select();
-    }
-  }
-
-  /**
-   * Like Ctrl+F: if the essay has a non-empty selection when Find is focused,
-   * adopt it as the sticky find-in-selection range (and seed a short query).
-   */
-  function adoptEditorSelectionIfAny() {
-    const { from, to, empty } = editor.state.selection;
-    if (empty) return;
-    if (
-      stickyRange &&
-      stickyRange.from === from &&
-      stickyRange.to === to &&
-      scope === "selection"
-    ) {
-      return;
-    }
-    const nextSticky = { from, to };
-    setStickyRange(nextSticky);
-    setScope("selection");
-    const seeded = seedQueryFromSticky(editor, nextSticky);
-    if (seeded && seeded !== query) {
-      setQuery(seeded);
-      applyScan(seeded, regex, caseSensitive, "selection", nextSticky, {
-        scroll: true,
-        resetIndex: true,
-      });
-      return;
-    }
-    applyScan(query, regex, caseSensitive, "selection", nextSticky, {
-      scroll: Boolean(query),
-      resetIndex: true,
-    });
+  function change(patch: Partial<Options>) {
+    const next = { ...optionsRef.current, ...patch };
+    optionsRef.current = next;
+    setOptions(next);
+    remember(editor, next);
   }
 
   /**
@@ -229,155 +226,158 @@ export function FindReplacePanel({
    * being typed, wait for a pause so cards don't flash open mid-word.
    * `openCard: false` only keeps an already-open card in sync.
    */
-  function syncFootnoteCards(
-    list: FindMatch[],
-    at: number,
-    opts: { query: string; regex: boolean; caseSensitive: boolean },
-    typing: boolean,
-    openCard = true
-  ) {
+  function syncFootnotes({ typing = false, openCard = true } = {}) {
     if (footnoteSyncTimerRef.current != null) {
       window.clearTimeout(footnoteSyncTimerRef.current);
       footnoteSyncTimerRef.current = null;
     }
+    const { matches: list, index: at } = foundRef.current;
+    publishFootnoteFindHits(editor, list, at);
     if (typing && list[at]?.footnotePos != null) {
       setFootnoteFindSession(null);
       footnoteSyncTimerRef.current = window.setTimeout(() => {
         footnoteSyncTimerRef.current = null;
-        syncFootnoteFindSession(editor, list, at, opts);
+        syncFootnotes();
       }, FOOTNOTE_CARD_TYPING_PAUSE_MS);
       return;
     }
-    syncFootnoteFindSession(editor, list, at, opts, { openCard });
+    syncFootnoteFindSession(editor, list, at, optionsRef.current, { openCard });
   }
 
-  function applyScan(
-    nextQuery: string,
-    nextRegex: boolean,
-    nextCase: boolean,
-    nextScope: FindScope,
-    nextSticky: DocRange | null,
-    options?: {
-      scroll?: boolean;
-      /** Keep this index when possible (e.g. after Replace). */
-      preferIndex?: number;
-      /** Reset to the first match (default for new queries). */
-      resetIndex?: boolean;
-      /** Refocus the active find/replace field (default true). */
-      focus?: boolean;
-      /** Triggered by typing in the query (footnote cards wait for a pause). */
-      typing?: boolean;
-      /** Open the active match's footnote card (default true). */
-      openFootnoteCard?: boolean;
-    }
+  /** Show `list[at]` as the current match. */
+  function show(
+    list: FindMatch[],
+    at: number,
+    how: { scroll?: boolean; typing?: boolean; openCard?: boolean } = {}
   ) {
-    // Any scan supersedes a pending debounced one for a short query.
+    foundRef.current = { matches: list, index: at };
+    setFound(foundRef.current);
+    setFindHighlights(editor, list, at, optionsRef.current.range);
+    syncFootnotes(how);
+    if (how.scroll && list[at]) {
+      userMovedRef.current = false;
+      scrollMatchIntoView(editor, list[at]);
+    }
+  }
+
+  function scan(): FindMatch[] {
+    const { range: within, ...search } = optionsRef.current;
+    return findInEditor(editor, search, search.targets, within);
+  }
+
+  /**
+   * Search again. `from` is where the current match should be: the first one
+   * at or after it. By default that is the caret, like a word processor.
+   */
+  function search(
+    how: Parameters<typeof show>[2] & { from?: MatchPlace; list?: FindMatch[] } = {}
+  ) {
     cancelEditorWork(QUERY_WORK_ID);
-    const sticky = nextScope === "selection" ? nextSticky : null;
-    const result = scan(
-      editor,
-      nextQuery,
-      nextRegex,
-      nextCase,
-      nextScope,
-      sticky
-    );
-    let nextIndex = 0;
-    if (result.matches.length > 0) {
-      if (options?.preferIndex != null) {
-        nextIndex = Math.min(
-          options.preferIndex,
-          result.matches.length - 1
-        );
-      } else if (options?.resetIndex === false) {
-        nextIndex = Math.min(index, result.matches.length - 1);
-      } else {
-        nextIndex = 0;
-      }
+    cancelEditorWork(RESCAN_WORK_ID);
+    setNotice(null);
+    const list = how.list ?? scan();
+    const from = how.from ?? { from: editor.state.selection.from };
+    show(list, matchIndexFrom(list, from), how);
+  }
+
+  /** The current match, wherever edits have moved it. */
+  function currentPlace(): MatchPlace | undefined {
+    const drawn = findHighlightKey.getState(editor.state);
+    return drawn?.matches[drawn.activeIndex];
+  }
+
+  /** Changed how to search: apply it and keep going from the same spot. */
+  function changeSearch(patch: Partial<Options>) {
+    const from = currentPlace();
+    change(patch);
+    search({ scroll: true, from });
+    findInputRef.current?.focus({ preventScroll: true });
+  }
+
+  /** Buttons act on what is in the essay now, not on a scan about to run. */
+  function catchUp() {
+    flushEditorWork(QUERY_WORK_ID);
+    flushEditorWork(RESCAN_WORK_ID);
+  }
+
+  function onQueryInput(next: string) {
+    change({ query: next });
+    const delayed = () => search({ scroll: true, typing: true });
+    if (next.length > 0 && next.length <= SHORT_QUERY_MAX_CHARS) {
+      scheduleEditorWork(QUERY_WORK_ID, EDITOR_WORK_MS.findShortQuery, delayed);
+      return;
     }
-    setMatches(result.matches);
-    setError(result.error);
-    setIndex(nextIndex);
-    if (options?.scroll) userMovedRef.current = false;
-    setFindHighlights(editor, result.matches, nextIndex, sticky);
-    syncFootnoteCards(
-      result.matches,
-      nextIndex,
-      { query: nextQuery, regex: nextRegex, caseSensitive: nextCase },
-      Boolean(options?.typing),
-      options?.openFootnoteCard !== false
-    );
-    if (options?.scroll && result.matches[nextIndex]) {
-      scrollMatchIntoView(editor, result.matches[nextIndex]);
+    const list = scan();
+    if (list.length > MANY_MATCHES) {
+      scheduleEditorWork(QUERY_WORK_ID, EDITOR_WORK_MS.findShortQuery, delayed);
+      return;
     }
-    if (options?.focus !== false) {
-      focusFindField(false);
+    search({ scroll: true, typing: true, list });
+  }
+
+  /**
+   * Going back to the Find field after selecting something in the essay is
+   * the same as pressing Ctrl+F on it.
+   */
+  function adoptEditorSelectionIfAny() {
+    const { from, to, empty } = editor.state.selection;
+    if (empty || !userMovedRef.current) return;
+    userMovedRef.current = false;
+    const seed = seedFromSelection(editor, { from, to });
+    if (seed) {
+      change({
+        query: optionsRef.current.regex ? escapeRegex(seed) : seed,
+        range: null,
+      });
+    } else {
+      change({ range: { from, to } });
     }
+    search({ scroll: Boolean(optionsRef.current.query) });
   }
 
   useEffect(() => {
-    const sticky = initialStickyRange;
-    if (sticky) {
-      setFindHighlights(editor, [], 0, sticky);
-    }
-    if (seededRef.current) {
-      // Selection was a short token — search it immediately inside the scope.
-      applyScan(
-        query,
-        false,
-        false,
-        sticky ? "selection" : "document",
-        sticky,
-        { scroll: true, resetIndex: true, focus: false }
-      );
-    }
-    focusFindField(true);
+    remember(editor, optionsRef.current);
+    search({
+      scroll: Boolean(optionsRef.current.query),
+      from: initialQuery != null ? { from: 0 } : undefined,
+    });
+    findInputRef.current?.focus({ preventScroll: true });
+    findInputRef.current?.select();
     return () => {
+      // A remount has already read it.
+      forgetQuery();
       cancelEditorWork(QUERY_WORK_ID);
+      cancelEditorWork(RESCAN_WORK_ID);
       if (footnoteSyncTimerRef.current != null) {
         window.clearTimeout(footnoteSyncTimerRef.current);
       }
-      clearFindHighlights(editor);
+      if (!editor.isDestroyed) clearFindHighlights(editor);
       setFootnoteFindSession(null);
-      setTextInsertTarget(null);
+      clearFootnoteFindHits();
     };
-    // Mount-only bootstrap for seeded selection → query.
+    // Mount-only: a new selection or request remounts the panel by key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, initialStickyRange]);
+  }, [editor]);
 
-  // Ctrl+F while Find is already open (same sticky key → no remount):
-  // refocus the field and scroll to the first match. A new selection changes
-  // the panel key and remounts, so sticky adoption happens in openFind/mount.
+  // Ctrl+F while Find is already open: back to the field, and to the match.
   const lastFocusNonceRef = useRef(focusNonce);
   useEffect(() => {
-    if (lastFocusNonceRef.current === focusNonce) {
-      return;
-    }
+    if (lastFocusNonceRef.current === focusNonce) return;
     lastFocusNonceRef.current = focusNonce;
-    focusFindField(true);
-    const args = scanArgsRef.current;
-    if (!args.query) return;
+    findInputRef.current?.focus({ preventScroll: true });
+    findInputRef.current?.select();
+    if (!optionsRef.current.query) return;
     // Defer so we do not setState synchronously inside this effect body.
-    queueMicrotask(() => {
-      applyScan(
-        args.query,
-        args.regex,
-        args.caseSensitive,
-        args.scope,
-        args.stickyRange,
-        { scroll: true, resetIndex: true, focus: false }
-      );
-    });
+    queueMicrotask(() => search({ scroll: true, from: currentPlace() }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce]);
 
   useEffect(() => {
     setTextInsertTarget((payload) => {
       const active = document.activeElement;
-      const find = findInputRef.current;
-      const replace = replaceInputRef.current;
-      const input =
-        active === replace ? replace : active === find ? find : null;
+      const input = [findInputRef.current, replaceInputRef.current].find(
+        (field) => field != null && field === active
+      );
       if (!input) return false;
       insertIntoTextControl(input, payload);
       return true;
@@ -385,47 +385,30 @@ export function FindReplacePanel({
     return () => setTextInsertTarget(null);
   }, []);
 
-  // Re-scan after typing settles. Mapped decorations stay during the wait.
+  // Follow edits: the searched selection moves at once (cheap), matches are
+  // mapped by the highlight plugin and re-scanned once typing settles.
   useEffect(() => {
-    const workId = "find-rescan";
-    function onEditorUpdate() {
-      if (ignoreNextUpdateRef.current) {
-        ignoreNextUpdateRef.current = false;
-        return;
+    // "transaction", not "update": whole-document swaps (GitHub pull, version
+    // restore) never emit "update".
+    function onTransaction({ transaction }: { transaction: Transaction }) {
+      if (!transaction.docChanged || ownEditRef.current) return;
+      const { range: within } = optionsRef.current;
+      if (within) {
+        const from = transaction.mapping.map(within.from, 1);
+        const to = transaction.mapping.map(within.to, -1);
+        if (from !== within.from || to !== within.to) {
+          change({ range: from < to ? { from, to } : null });
+        }
       }
-      const args = scanArgsRef.current;
-      if (!args.query) {
-        setFindHighlights(
-          editor,
-          [],
-          0,
-          args.scope === "selection" ? args.stickyRange : null
-        );
-        setMatches([]);
-        setIndex(0);
-        return;
-      }
-      scheduleEditorWork(workId, EDITOR_WORK_MS.findRescan, () => {
-        applyScan(
-          args.query,
-          args.regex,
-          args.caseSensitive,
-          args.scope,
-          args.stickyRange,
-          {
-            scroll: false,
-            preferIndex: args.index,
-            focus: false,
-            // An essay edit must not reopen a card the writer closed.
-            openFootnoteCard: false,
-          }
-        );
-      });
+      if (!optionsRef.current.query) return;
+      scheduleEditorWork(RESCAN_WORK_ID, EDITOR_WORK_MS.findRescan, () =>
+        // An essay edit must not reopen a card the writer closed.
+        search({ from: currentPlace(), openCard: false })
+      );
     }
-    const stop = onEditorDocChange(editor, onEditorUpdate);
+    editor.on("transaction", onTransaction);
     return () => {
-      stop();
-      cancelEditorWork(workId);
+      editor.off("transaction", onTransaction);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
@@ -450,12 +433,16 @@ export function FindReplacePanel({
    */
   const closeFind = useCallback(() => {
     setFootnoteFindSession(null);
-    const { matches: current, index: at } = closeStateRef.current;
-    const match = current[at];
-    if (!userMovedRef.current && match && match.footnotePos == null && !editor.isDestroyed) {
+    const drawn = findHighlightKey.getState(editor.state);
+    const match = drawn?.matches[drawn.activeIndex];
+    if (!userMovedRef.current && match && match.captionPos == null) {
       editor
         .chain()
-        .setTextSelection({ from: match.from, to: match.to })
+        .setTextSelection(
+          match.footnotePos != null
+            ? match.footnotePos + 1
+            : { from: match.from, to: match.to }
+        )
         .focus(null, { scrollIntoView: false })
         .run();
     }
@@ -464,104 +451,142 @@ export function FindReplacePanel({
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeFind();
-      }
+      if (event.key !== "Escape" || event.isComposing) return;
+      // Another dialog on top closes first. Footnote cards are Find's own.
+      const dialog =
+        event.target instanceof Element
+          ? event.target.closest('[role="dialog"], [role="alertdialog"], dialog')
+          : null;
+      if (dialog && !dialog.matches(".blogide-find-replace, .footnote-pin")) return;
+      event.preventDefault();
+      closeFind();
     }
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [closeFind]);
 
-  function go(delta: number) {
-    if (matches.length === 0) return;
-    const next = (index + delta + matches.length) % matches.length;
-    setIndex(next);
-    userMovedRef.current = false;
-    setFindHighlights(
-      editor,
-      matches,
-      next,
-      scope === "selection" ? stickyRange : null
-    );
-    syncFootnoteCards(matches, next, { query, regex, caseSensitive }, false);
-    scrollMatchIntoView(editor, matches[next]);
-    findInputRef.current?.focus({ preventScroll: true });
+  function go(delta: 1 | -1) {
+    if (hasScheduledEditorWork(QUERY_WORK_ID)) {
+      // Next during the typing pause: search now, land on the first hit.
+      flushEditorWork(QUERY_WORK_ID);
+      return;
+    }
+    catchUp();
+    const { matches: list, index: at } = foundRef.current;
+    if (list.length === 0) return;
+    setNotice(null);
+    show(list, (at + delta + list.length) % list.length, { scroll: true });
+  }
+
+  /** Run an edit without the re-scan that follows the writer's own edits. */
+  function edit<T>(run: () => T): T {
+    ownEditRef.current = true;
+    try {
+      return run();
+    } finally {
+      ownEditRef.current = false;
+    }
   }
 
   function doReplace() {
-    if (matches.length === 0) return;
-    const match = matches[index];
-    ignoreNextUpdateRef.current = true;
-    const delta = replaceMatch(editor, match, {
-      query,
-      replacement,
-      regex,
-      caseSensitive,
-    });
-    ignoreNextUpdateRef.current = false;
-    let nextSticky = stickyRange;
-    if (
-      nextSticky &&
-      match.footnotePos == null &&
-      match.to <= nextSticky.to
-    ) {
-      nextSticky = {
-        from: nextSticky.from,
-        to: nextSticky.to + delta,
-      };
-      setStickyRange(nextSticky);
+    catchUp();
+    const { matches: list, index: at } = foundRef.current;
+    const match = list[at];
+    if (!match) return;
+    const now = optionsRef.current;
+    const result = edit(() => replaceMatch(editor, match, now, now.targets, now.range));
+    if (now.range) change({ range: result.range });
+    // On to what comes after the new text, or replacing "art" with "part"
+    // would find itself again.
+    search({ scroll: true, from: result.next ?? undefined });
+    if (result.changed === 0) {
+      setNotice({ text: "Couldn’t change this one. Edit it by hand.", bad: true });
     }
-    applyScan(query, regex, caseSensitive, scope, nextSticky, {
-      scroll: true,
-      preferIndex: index,
-    });
   }
 
   function doReplaceAll() {
-    ignoreNextUpdateRef.current = true;
-    const result = replaceAllInEditor(
-      editor,
-      { query, replacement, regex, caseSensitive },
-      scope,
-      scope === "selection" ? stickyRange : null
+    catchUp();
+    const now = optionsRef.current;
+    const result = edit(() => replaceAllInEditor(editor, now, now.targets, now.range));
+    if (now.range) change({ range: result.range });
+    search();
+    const done = `Replaced ${matchCount(result.changed)}`;
+    setNotice(
+      result.skipped > 0
+        ? {
+            text: `${done}. ${matchCount(result.skipped)} left: edit by hand.`,
+            bad: true,
+          }
+        : { text: `${done}.` }
     );
-    ignoreNextUpdateRef.current = false;
-    const nextSticky =
-      scope === "selection" ? result.stickyRange : stickyRange;
-    if (scope === "selection") {
-      setStickyRange(nextSticky);
-    }
-    applyScan(query, regex, caseSensitive, scope, nextSticky, {
-      scroll: false,
-      resetIndex: true,
-    });
   }
 
-  function formatTargets(): FindMatch[] {
-    if (formatTarget === "current") {
-      return matches[index] ? [matches[index]] : [];
-    }
-    return matches;
-  }
+  const formatMatches = useMemo(
+    () =>
+      formattableMatches(
+        formatTarget === "all" ? matches : matches.slice(index, index + 1)
+      ),
+    [matches, index, formatTarget]
+  );
+  const activeMarks = useMemo(
+    () =>
+      new Set(
+        FORMAT_BUTTONS.filter(({ mark }) =>
+          matchesHaveMark(editor, formatMatches, mark)
+        ).map(({ mark }) => mark)
+      ),
+    [editor, formatMatches]
+  );
 
   /** Toggle a mark on the targeted matches (removes it if all have it). */
   function doFormat(mark: FindFormatMark) {
-    const targets = formatTargets();
-    if (targets.length === 0) return;
-    ignoreNextUpdateRef.current = true;
-    toggleMarkOnMatches(editor, targets, mark);
-    ignoreNextUpdateRef.current = false;
+    catchUp();
+    const { matches: list, index: at } = foundRef.current;
+    const chosen = formatTarget === "all" ? list : list.slice(at, at + 1);
+    const result = edit(() => toggleMarkOnMatches(editor, chosen, mark));
     // Text is unchanged, so the same matches survive; re-scan to refresh
     // decorations and keep the current match.
-    applyScan(query, regex, caseSensitive, scope, stickyRange, {
-      scroll: false,
-      preferIndex: index,
-      openFootnoteCard: false,
-    });
+    search({ from: list[at], openCard: false });
+    if (result.skipped > 0) {
+      setNotice({
+        text: `${matchCount(result.skipped)} left: format by hand.`,
+        bad: true,
+      });
+    }
   }
 
-  const formatTargetMatches = formatTargets();
+  function toggleTarget(id: keyof FindTargets) {
+    const next = { ...optionsRef.current.targets, [id]: !targets[id] };
+    if (!PLACES.some((place) => next[place.id])) {
+      setNotice({ text: "Find needs somewhere to look.", bad: true });
+      return;
+    }
+    changeSearch({ targets: next });
+  }
+
+  function toggleInSelection(on: boolean) {
+    const { from, to, empty } = editor.state.selection;
+    if (on && empty) {
+      setNotice({ text: "Select some of the essay first.", bad: true });
+      return;
+    }
+    changeSearch({ range: on ? { from, to } : null });
+  }
+
+  const current = matches[index];
+  const targetChip = ({ id, label, title }: (typeof PLACES)[number]) => (
+    <button
+      key={id}
+      type="button"
+      className="blogide-find-chip"
+      title={title}
+      aria-pressed={targets[id]}
+      onMouseDown={keepFocus}
+      onClick={() => toggleTarget(id)}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div
@@ -574,82 +599,62 @@ export function FindReplacePanel({
           ref={findInputRef}
           type="search"
           value={query}
-          onFocus={() => {
-            activeFieldRef.current = "find";
-            adoptEditorSelectionIfAny();
-          }}
-          onMouseDown={() => {
-            // Capture essay selection before focus moves and collapses it.
-            adoptEditorSelectionIfAny();
-          }}
-          onChange={(event) => {
-            const next = event.target.value;
-            setQuery(next);
-            const run = () =>
-              // Scroll to the first hit as the query changes (Chrome-like).
-              applyScan(next, regex, caseSensitive, scope, stickyRange, {
-                scroll: true,
-                resetIndex: true,
-                typing: true,
-              });
-            if (next.length > 0 && next.length <= SHORT_QUERY_MAX_CHARS) {
-              scheduleEditorWork(
-                QUERY_WORK_ID,
-                EDITOR_WORK_MS.findShortQuery,
-                run
-              );
-              return;
-            }
-            run();
-          }}
+          onFocus={adoptEditorSelectionIfAny}
+          onChange={(event) => onQueryInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              if (hasScheduledEditorWork(QUERY_WORK_ID)) {
-                // Enter during the short-query pause: scan now, land on hit 1.
-                flushEditorWork(QUERY_WORK_ID);
-                return;
-              }
-              if (matches.length === 0) {
-                applyScan(query, regex, caseSensitive, scope, stickyRange, {
-                  scroll: true,
-                  resetIndex: true,
-                });
-                return;
-              }
-              if (event.shiftKey) {
-                go(-1);
-              } else {
-                go(1);
-              }
-            }
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            go(event.shiftKey ? -1 : 1);
           }}
           placeholder="Find"
           aria-label="Find"
+          aria-invalid={error != null}
           autoFocus
         />
         <input
           ref={replaceInputRef}
           type="text"
+          className="is-replace"
           value={replacement}
-          onFocus={() => {
-            activeFieldRef.current = "replace";
+          onChange={(event) => change({ replacement: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            doReplace();
           }}
-          onChange={(event) => setReplacement(event.target.value)}
           placeholder="Replace"
           aria-label="Replace"
         />
-        <span className="blogide-find-replace-count">
-          {matches.length === 0 ? "0" : `${index + 1}/${matches.length}`}
+        <span className="blogide-find-replace-count" aria-live="polite">
+          {matches.length === 0
+            ? "0"
+            : `${(index + 1).toLocaleString()}/${matches.length.toLocaleString()}`}
         </span>
-        <button type="button" title="Previous (Shift+Enter)" onClick={() => go(-1)}>
+        <button
+          type="button"
+          title="Previous (Shift+Enter)"
+          aria-label="Previous match"
+          onMouseDown={keepFocus}
+          onClick={() => go(-1)}
+          disabled={matches.length === 0}
+        >
           ↑
         </button>
-        <button type="button" title="Next (Enter)" onClick={() => go(1)}>
+        <button
+          type="button"
+          title="Next (Enter)"
+          aria-label="Next match"
+          onMouseDown={keepFocus}
+          onClick={() => go(1)}
+          disabled={matches.length === 0}
+        >
           ↓
         </button>
         <button
           type="button"
+          className="is-replace"
+          title="Replace this match (Enter in the Replace field)"
+          onMouseDown={keepFocus}
           onClick={doReplace}
           disabled={matches.length === 0}
         >
@@ -657,6 +662,9 @@ export function FindReplacePanel({
         </button>
         <button
           type="button"
+          className="is-replace"
+          title="Replace every match (one Ctrl+Z in the essay undoes it)"
+          onMouseDown={keepFocus}
           onClick={doReplaceAll}
           disabled={matches.length === 0}
         >
@@ -667,6 +675,7 @@ export function FindReplacePanel({
           className="blogide-find-replace-close"
           onClick={closeFind}
           aria-label="Close find"
+          title="Close (Esc)"
         >
           ×
         </button>
@@ -676,14 +685,7 @@ export function FindReplacePanel({
           <input
             type="checkbox"
             checked={regex}
-            onChange={(event) => {
-              const next = event.target.checked;
-              setRegex(next);
-              applyScan(query, next, caseSensitive, scope, stickyRange, {
-                scroll: true,
-                resetIndex: true,
-              });
-            }}
+            onChange={(event) => changeSearch({ regex: event.target.checked })}
           />{" "}
           Regex
         </label>
@@ -691,61 +693,28 @@ export function FindReplacePanel({
           <input
             type="checkbox"
             checked={caseSensitive}
-            onChange={(event) => {
-              const next = event.target.checked;
-              setCaseSensitive(next);
-              applyScan(query, regex, next, scope, stickyRange, {
-                scroll: true,
-                resetIndex: true,
-              });
-            }}
+            onChange={(event) =>
+              changeSearch({ caseSensitive: event.target.checked })
+            }
           />{" "}
           Match case
         </label>
-        <label className="blogide-find-scope-label">
-          <span>Scope:</span>
-          <select
-            value={scope}
-            onChange={(event) => {
-              const next = event.target.value as FindScope;
-              if (next === "selection") {
-                let nextSticky = stickyRange;
-                if (!nextSticky) {
-                  const { from, to, empty } = editor.state.selection;
-                  if (!empty) {
-                    nextSticky = { from, to };
-                    setStickyRange(nextSticky);
-                  } else {
-                    setError(
-                      "Select text in the essay first for Selection scope."
-                    );
-                    setScope("document");
-                    applyScan(query, regex, caseSensitive, "document", null, {
-                      scroll: true,
-                      resetIndex: true,
-                    });
-                    return;
-                  }
-                }
-                setScope(next);
-                applyScan(query, regex, caseSensitive, next, nextSticky, {
-                  scroll: true,
-                  resetIndex: true,
-                });
-                return;
-              }
-              setScope(next);
-              applyScan(query, regex, caseSensitive, next, stickyRange, {
-                scroll: true,
-                resetIndex: true,
-              });
-            }}
-          >
-            <option value="document">Document</option>
-            <option value="selection">Selection</option>
-            <option value="headings">Headings only</option>
-          </select>
+        <label title="Only look inside the selected part of the essay">
+          <input
+            type="checkbox"
+            checked={range != null}
+            onChange={(event) => toggleInSelection(event.target.checked)}
+          />{" "}
+          In selection
         </label>
+        <span className="blogide-find-group" role="group" aria-label="Look in">
+          <span>Look in:</span>
+          {PLACES.map(targetChip)}
+        </span>
+        <span className="blogide-find-group" role="group" aria-label="Also look in">
+          <span>Also:</span>
+          {EXTRAS.map(targetChip)}
+        </span>
         <span
           className="blogide-find-format"
           role="group"
@@ -753,7 +722,7 @@ export function FindReplacePanel({
         >
           <span>Format:</span>
           {FORMAT_BUTTONS.map(({ mark, name }) => {
-            const active = matchesHaveMark(editor, formatTargetMatches, mark);
+            const active = activeMarks.has(mark);
             const target =
               formatTarget === "current" ? "the current match" : "all matches";
             return (
@@ -763,8 +732,8 @@ export function FindReplacePanel({
                 title={`${active ? "Remove" : "Apply"} ${name.toLowerCase()} on ${target}`}
                 aria-label={`${name} ${target}`}
                 aria-pressed={active}
-                disabled={formatTargetMatches.length === 0}
-                onMouseDown={(event) => event.preventDefault()}
+                disabled={formatMatches.length === 0}
+                onMouseDown={keepFocus}
                 onClick={() => doFormat(mark)}
               >
                 <ToolbarGlyph id={mark} />
@@ -782,11 +751,30 @@ export function FindReplacePanel({
             <option value="current">Current match</option>
           </select>
         </span>
-        {scope === "selection" && stickyRange && (
-          <span className="blogide-find-scope-hint">In selection</span>
-        )}
-        {error && <span className="blogide-find-replace-error">{error}</span>}
       </div>
+      {(error || notice || current?.link) && (
+        <div className="blogide-find-replace-opts is-messages">
+          {error && <span className="blogide-find-replace-error">{error}</span>}
+          {!error && notice && (
+            <span
+              role="status"
+              className={
+                notice.bad ? "blogide-find-replace-error" : "blogide-find-scope-hint"
+              }
+            >
+              {notice.text}
+            </span>
+          )}
+          {!error && !notice && current?.link && (
+            <span className="blogide-find-link" title={current.link.href}>
+              In link:{" "}
+              {current.link.href.slice(0, current.link.from)}
+              <mark>{current.text}</mark>
+              {current.link.href.slice(current.link.to)}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

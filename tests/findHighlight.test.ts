@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { createExtensions } from "@/lib/editor/extensions";
 import { parseBody } from "@/lib/markdown/pipeline";
+import { DEFAULT_FIND_TARGETS } from "@/lib/editor/findReplace";
 import { findInEditor } from "@/lib/editor/findReplaceInEditor";
 import {
   clearFindHighlights,
@@ -130,7 +131,7 @@ describe("findHighlight", () => {
       const matches = findInEditor(
         editor,
         { query: "UniqueFootnoteToken", regex: false, caseSensitive: true },
-        "document"
+        DEFAULT_FIND_TARGETS
       );
       expect(matches).toHaveLength(1);
       expect(matches[0].footnotePos).toEqual(expect.any(Number));

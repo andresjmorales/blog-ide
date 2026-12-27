@@ -24,7 +24,8 @@ export function findEditorScroller(editor: Editor): HTMLElement | null {
   if (rooted instanceof HTMLElement) {
     return rooted;
   }
-  let root: Element | null = editor.view.dom.parentElement;
+  // The footnote popup's editor scrolls itself, so start with the element.
+  let root: Element | null = editor.view.dom;
   let fallback: HTMLElement | null = null;
   while (root) {
     if (root instanceof HTMLElement) {
@@ -154,7 +155,11 @@ export function scrollRectIntoScroller(
   options?: { padding?: number; behavior?: ScrollBehavior }
 ): void {
   const pane = scroller.getBoundingClientRect();
-  const padding = options?.padding ?? FIND_IN_VIEW_PADDING;
+  // A footnote card is barely taller than two paddings.
+  const padding = Math.min(
+    options?.padding ?? FIND_IN_VIEW_PADDING,
+    pane.height / 4
+  );
   const behavior = options?.behavior ?? "auto";
   const height = Math.max(1, target.height);
   const bottom = target.top + height;

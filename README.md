@@ -46,8 +46,9 @@ and self-hostable.
 **Writing.** A rich-text editor over plain Markdown, with a source toggle
 that round-trips byte for byte. Footnotes are first-class: sidenotes or
 anchored notes, drag-to-pin cards, and a deleted-note archive. Also math,
-tables, poetry blocks, find and replace (regex and in-selection), a writing
-check, and focus mode.
+tables, poetry blocks, find and replace (regex, in-selection, and a choice of
+text, headings, footnotes, link URLs and code), a writing check, and focus
+mode.
 
 **Research.** A Library panel for saved links, PDFs and BibTeX, with Zotero
 search, citations, and a list of every source the essay still cites. Link hover previews can be pinned open next to the draft. Notes

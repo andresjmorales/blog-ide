@@ -49,19 +49,21 @@ export function expandToWord(doc: PMNode, from: number, to: number): DocRange {
  */
 export function changedRangeInNewDoc(tr: Transaction): DocRange | null {
   if (!tr.docChanged) return null;
-  let from = tr.doc.content.size;
-  let to = 0;
+  let from = Infinity;
+  let to = -Infinity;
   let found = false;
-  tr.mapping.maps.forEach((map, index) => {
-    const suffix = tr.mapping.slice(index + 1);
+  // One pass: carry the span so far through each step, then widen it.
+  for (const map of tr.mapping.maps) {
+    if (found) {
+      from = map.map(from, 1);
+      to = map.map(to, -1);
+    }
     map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
       found = true;
-      const mappedFrom = suffix.map(newStart, 1);
-      const mappedTo = suffix.map(newEnd, -1);
-      from = Math.min(from, mappedFrom);
-      to = Math.max(to, mappedTo);
+      from = Math.min(from, newStart);
+      to = Math.max(to, newEnd);
     });
-  });
+  }
   if (!found) return null;
   if (from > to) return { from, to: from };
   return { from, to };

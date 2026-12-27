@@ -9,6 +9,7 @@ import {
 } from "@/lib/editor/footnoteNumbers";
 import { resetEditorWorkSchedule } from "@/lib/editor/workSchedule";
 import { setFindHighlights } from "@/lib/editor/findHighlight";
+import { DEFAULT_FIND_TARGETS } from "@/lib/editor/findReplace";
 import { findInEditor } from "@/lib/editor/findReplaceInEditor";
 import { BIBLE_SCAN_RADIUS } from "@/lib/bible/hits";
 import * as bibleDetect from "@/lib/bible/detect";
@@ -199,7 +200,7 @@ describe("editor hot path", () => {
       const matches = findInEditor(
         editor,
         { query: "alpha", regex: false, caseSensitive: false },
-        "document"
+        DEFAULT_FIND_TARGETS
       );
       expect(matches).toHaveLength(2);
       setFindHighlights(editor, matches, 0, null);

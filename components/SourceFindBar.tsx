@@ -98,6 +98,7 @@ export function SourceFindBar({
         <input
           ref={replaceInputRef}
           type="text"
+          className="is-replace"
           value={replacement}
           onChange={(event) => onReplacementChange(event.target.value)}
           onKeyDown={(event) => {
@@ -132,6 +133,7 @@ export function SourceFindBar({
         </button>
         <button
           type="button"
+          className="is-replace"
           title="Replace this match (Enter in the Replace field)"
           onClick={onReplace}
           disabled={matchCount === 0}
@@ -140,6 +142,7 @@ export function SourceFindBar({
         </button>
         <button
           type="button"
+          className="is-replace"
           title="Replace every match (one Ctrl+Z undoes it)"
           onClick={onReplaceAll}
           disabled={matchCount === 0}
@@ -176,8 +179,12 @@ export function SourceFindBar({
         <span className="blogide-find-scope-hint">
           Searches the markdown source
         </span>
-        {error && <span className="blogide-find-replace-error">{error}</span>}
       </div>
+      {error && (
+        <div className="blogide-find-replace-opts is-messages">
+          <span className="blogide-find-replace-error">{error}</span>
+        </div>
+      )}
     </div>
   );
 }
