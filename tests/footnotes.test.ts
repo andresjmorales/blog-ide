@@ -47,6 +47,18 @@ describe("footnote markdown pipeline", () => {
     );
   });
 
+  it("moves an orphan definition off a live footnote's number", () => {
+    // Dropping the first marker leaves its definition behind as an orphan
+    // while the next footnote becomes number 1.
+    const saved = serializeBody(
+      parseBody("A. B.[^2] C.[^3]\n\n[^1]: one\n[^2]: two\n[^3]: three\n")
+    );
+    expect(saved).toBe(
+      "A. B.[^1] C.[^2]\n\n[^1]: two\n[^2]: three\n[^3]: one"
+    );
+    expect(serializeBody(parseBody(saved))).toBe(saved);
+  });
+
   it("preserves orphan definitions at the end unchanged", () => {
     const orphan = "[^unused]:   Keep this spacing.";
     const doc = parseBody(`A paragraph.\n\n${orphan}\n`);
