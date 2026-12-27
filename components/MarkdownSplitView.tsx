@@ -28,6 +28,7 @@ import {
 import { parseSubtitle } from "@/lib/markdown/subtitle";
 import {
   findMatchesInText,
+  regexError,
   replaceAllInText,
   replacementAt,
   type FindMatch,
@@ -282,16 +283,8 @@ export function MarkdownSplitView({
     error: string | null;
   } => {
     if (!findOpen || !query) return { matches: [], error: null };
-    if (regex) {
-      try {
-        new RegExp(query);
-      } catch (err) {
-        return {
-          matches: [],
-          error: err instanceof Error ? err.message : "Invalid pattern",
-        };
-      }
-    }
+    const error = regexError({ query, regex, caseSensitive });
+    if (error) return { matches: [], error };
     return {
       matches: findMatchesInText(sourceText, { query, regex, caseSensitive }),
       error: null,

@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { footnoteHtml } from "@/components/FootnoteSidenote";
 import { FootnoteNoteEditor } from "@/components/FootnoteNoteEditor";
+import { useFootnoteFindTotal, useNoteFindHtml } from "@/components/useFootnoteFind";
 import { useEditorPrefs } from "@/components/EditorPrefsContext";
 import { useEssaySpellcheck } from "@/components/EssaySpellcheckContext";
 import { isFootnoteOutsidePointerTarget } from "@/lib/editor/footnoteCard";
@@ -164,7 +165,10 @@ const Endnote = memo(function Endnote({
   commented: boolean;
   preview: boolean;
 }) {
-  const html = useMemo(() => footnoteHtml(note.content), [note.content]);
+  const html = useNoteFindHtml(
+    note.id,
+    useMemo(() => footnoteHtml(note.content), [note.content])
+  );
   const readOnly = !isEssayEditable(editor);
   const [editing, setEditing] = useState(false);
   const stopEditing = useCallback(() => setEditing(false), []);
@@ -257,6 +261,8 @@ export function EndnotesSection({
   const threads = useCommentSessionValue((s) => s.threads);
   const commented = useMemo(() => commentedFootnoteIds(threads), [threads]);
 
+  const found = useFootnoteFindTotal();
+
   if (!notes || notes.length === 0) return null;
 
   return (
@@ -272,6 +278,9 @@ export function EndnotesSection({
           {expanded ? "▾" : "▸"}
         </span>
         Notes ({notes.length})
+        {!expanded && found > 0 && (
+          <span className="endnotes-found">{found} found</span>
+        )}
       </button>
       {expanded && (
         <ol id={listId} className="endnotes-list">

@@ -327,3 +327,20 @@ describe("scrollRectIntoScroller", () => {
     expect(pane.scrollTop).toBeCloseTo(880 + 20 - (900 - FIND_IN_VIEW_PADDING), 0);
   });
 });
+
+describe("findEditorScroller", () => {
+  it("finds an editor that scrolls itself, like a footnote card's", () => {
+    const outer = document.createElement("div");
+    outer.style.overflowY = "auto";
+    const dom = document.createElement("div");
+    dom.style.overflowY = "auto";
+    outer.appendChild(dom);
+    document.body.appendChild(outer);
+    for (const el of [outer, dom]) {
+      Object.defineProperty(el, "scrollHeight", { value: 900 });
+      Object.defineProperty(el, "clientHeight", { value: 200 });
+    }
+    expect(findEditorScroller({ view: { dom } } as unknown as Editor)).toBe(dom);
+    outer.remove();
+  });
+});

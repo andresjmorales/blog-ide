@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyReplacement,
   findMatchesInText,
+  regexError,
   replaceAllInText,
 } from "@/lib/editor/findReplace";
 
@@ -49,5 +50,34 @@ describe("findReplace", () => {
       caseSensitive: true,
     });
     expect(matches.map((match) => match.text)).toEqual(["12", "3"]);
+  });
+
+  it("replaces exactly the matches it finds", () => {
+    const options = {
+      query: "\\d*",
+      replacement: "#",
+      regex: true,
+      caseSensitive: true,
+    };
+    expect(replaceAllInText("ab 12 c 3", options)).toBe("ab # c #");
+  });
+
+  it("expands named groups, and $12 with one group as $1 then 2", () => {
+    const options = { regex: true, caseSensitive: true };
+    expect(
+      replaceAllInText("2024-05", {
+        ...options,
+        query: "(?<y>\\d+)-(?<m>\\d+)",
+        replacement: "$<m>/$<y>",
+      })
+    ).toBe("05/2024");
+    expect(
+      replaceAllInText("a", { ...options, query: "(a)", replacement: "$12 $9" })
+    ).toBe("a2 $9");
+  });
+
+  it("explains a pattern that doesn't compile", () => {
+    expect(regexError({ query: "(", regex: true, caseSensitive: true })).toMatch(/regular expression/i);
+    expect(regexError({ query: "(", regex: false, caseSensitive: true })).toBeNull();
   });
 });

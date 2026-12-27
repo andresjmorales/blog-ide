@@ -245,6 +245,17 @@ function sanitizeCaptionHtml(rawHtml: string): string {
   return walk(root.childNodes).trim();
 }
 
+/** Caption markdown as TipTap JSON, in the caption editor's schema. */
+export function captionDocJson(md: string): JSONContent {
+  return getCaptionHtmlPipeline().manager.parse(normalizeCaptionMarkdown(md));
+}
+
+export function captionMarkdownFromJson(doc: JSONContent): string {
+  return normalizeCaptionMarkdown(
+    getCaptionHtmlPipeline().manager.serialize(doc)
+  );
+}
+
 /**
  * Render caption markdown (bold / italic / link only) to safe figcaption HTML.
  */

@@ -15,7 +15,7 @@ import {
   scrollMatchIntoView,
   setFindHighlights,
 } from "@/lib/editor/findHighlight";
-import { findInEditor } from "@/lib/editor/findReplaceInEditor";
+import { findInEditor, noteCardTargets } from "@/lib/editor/findReplaceInEditor";
 import { applyEditorDomLang } from "@/lib/editor/domAttrs";
 import type { FootnoteFindSession } from "@/lib/editor/footnoteFindBridge";
 import {
@@ -211,21 +211,11 @@ export function FootnoteNoteEditor({
     const session = findSession;
 
     function applyNoteHighlights(scroll: boolean) {
-      let matches;
-      try {
-        matches = findInEditor(
-          editor,
-          {
-            query: session.query,
-            regex: session.regex,
-            caseSensitive: session.caseSensitive,
-          },
-          "document"
-        );
-      } catch {
-        clearFindHighlights(editor);
-        return;
-      }
+      const matches = findInEditor(
+        editor,
+        session,
+        noteCardTargets(session.targets)
+      );
       if (matches.length === 0) {
         clearFindHighlights(editor);
         return;

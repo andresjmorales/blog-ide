@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/core";
-import type { FindMatch } from "@/lib/editor/findReplace";
+import { matchHolderPos, type FindMatch } from "@/lib/editor/findReplace";
 import type { DocRange } from "@/lib/editor/findReplaceInEditor";
 import {
   boxAtEditorPos,
@@ -51,7 +51,9 @@ function matchesEqual(a: FindMatch[], b: FindMatch[]): boolean {
     if (
       left.from !== right.from ||
       left.to !== right.to ||
-      left.footnotePos !== right.footnotePos
+      left.footnotePos !== right.footnotePos ||
+      left.captionPos !== right.captionPos ||
+      Boolean(left.link) !== Boolean(right.link)
     ) {
       return false;
     }
@@ -72,16 +74,14 @@ export function findHighlightStatesEqual(
 }
 
 function mapFindMatch(match: FindMatch, tr: Transaction): FindMatch | null {
-  if (match.footnotePos != null) {
-    const footnotePos = tr.mapping.map(match.footnotePos);
-    const node = tr.doc.nodeAt(footnotePos);
-    if (!node || node.type.name !== "footnoteRef") {
-      return null;
-    }
-    if (footnotePos === match.footnotePos) {
-      return match;
-    }
-    return { ...match, footnotePos };
+  const holder = matchHolderPos(match);
+  if (holder != null) {
+    const pos = tr.mapping.map(holder);
+    if (!holderNodeAt(tr.doc, match, pos)) return null;
+    if (pos === holder) return match;
+    return match.footnotePos != null
+      ? { ...match, footnotePos: pos }
+      : { ...match, captionPos: pos };
   }
   const from = tr.mapping.map(match.from, 1);
   const to = tr.mapping.map(match.to, -1);
@@ -94,17 +94,51 @@ function mapFindMatch(match: FindMatch, tr: Transaction): FindMatch | null {
   return { ...match, from, to };
 }
 
-/**
- * Keep highlights through edits (browser-style). FindReplacePanel re-scans
- * after updates and replaces mapped ranges when the query no longer matches.
- */
+/** The footnote or image a match belongs to, if it is still at `pos`. */
+function holderNodeAt(doc: Transaction["doc"], match: FindMatch, pos: number) {
+  const node = pos < doc.content.size ? doc.nodeAt(pos) : null;
+  const type = match.footnotePos != null ? "footnoteRef" : "image";
+  return node?.type.name === type ? node : null;
+}
+
+type FindDecorationSpec = { findIndex?: number };
+
+function matchDecoration(
+  doc: Transaction["doc"],
+  match: FindMatch,
+  index: number,
+  active: boolean
+): Decoration | null {
+  const cls = `blogide-find-match${active ? " is-current" : ""}`;
+  const spec: FindDecorationSpec = { findIndex: index };
+  const holder = matchHolderPos(match);
+  if (holder != null) {
+    const node = holderNodeAt(doc, match, holder);
+    if (!node) return null;
+    const kind = match.footnotePos != null ? "is-footnote" : "is-caption";
+    return Decoration.node(
+      holder,
+      holder + node.nodeSize,
+      { class: `${cls} ${kind}` },
+      spec
+    );
+  }
+  if (match.from >= match.to) return null;
+  return Decoration.inline(
+    match.from,
+    match.to,
+    { class: match.link ? `${cls} is-link` : cls },
+    spec
+  );
+}
+
 function createFindDecorations(
   doc: Transaction["doc"],
   matches: FindMatch[],
   activeIndex: number,
   scopeRange: DocRange | null
 ): DecorationSet {
-  const decos: ReturnType<typeof Decoration.inline>[] = [];
+  const decos: Decoration[] = [];
   if (scopeRange && scopeRange.from < scopeRange.to) {
     decos.push(
       Decoration.inline(scopeRange.from, scopeRange.to, {
@@ -112,62 +146,63 @@ function createFindDecorations(
       })
     );
   }
-  for (let i = 0; i < matches.length; i++) {
-    const match = matches[i];
-    const cls =
-      i === activeIndex ? "blogide-find-match is-current" : "blogide-find-match";
-    if (match.footnotePos != null) {
-      const node = doc.nodeAt(match.footnotePos);
-      if (!node || node.type.name !== "footnoteRef") {
-        continue;
-      }
-      decos.push(
-        Decoration.node(
-          match.footnotePos,
-          match.footnotePos + node.nodeSize,
-          { class: `${cls} is-footnote` }
-        )
-      );
-      continue;
-    }
-    if (match.from < match.to) {
-      decos.push(
-        Decoration.inline(match.from, match.to, {
-          class: cls,
-        })
-      );
-    }
-  }
-  if (decos.length === 0) {
-    return DecorationSet.empty;
-  }
-  return DecorationSet.create(doc, decos);
+  matches.forEach((match, i) => {
+    const deco = matchDecoration(doc, match, i, i === activeIndex);
+    if (deco) decos.push(deco);
+  });
+  return decos.length === 0
+    ? DecorationSet.empty
+    : DecorationSet.create(doc, decos);
 }
 
-function restoreFootnoteDecorations(
+/** Moving to another match redraws two highlights, not all of them. */
+function moveActiveDecoration(
+  doc: Transaction["doc"],
+  state: FindHighlightState,
+  nextIndex: number
+): DecorationSet {
+  let set = state.decorations;
+  for (const [index, active] of [
+    [state.activeIndex, false],
+    [nextIndex, true],
+  ] as const) {
+    const match = state.matches[index];
+    const deco = match && matchDecoration(doc, match, index, active);
+    if (!deco) continue;
+    const old = set.find(
+      deco.from,
+      deco.to,
+      (spec: FindDecorationSpec) => spec.findIndex === index
+    );
+    set = set.remove(old).add(doc, [deco]);
+  }
+  return set;
+}
+
+function restoreHolderDecorations(
   doc: Transaction["doc"],
   decorations: DecorationSet,
   matches: FindMatch[],
   activeIndex: number
 ): DecorationSet {
   let next = decorations;
-  for (let i = 0; i < matches.length; i++) {
-    const match = matches[i];
-    if (match.footnotePos == null) continue;
-    const node = doc.nodeAt(match.footnotePos);
-    if (!node || node.type.name !== "footnoteRef") continue;
-    const from = match.footnotePos;
-    const to = from + node.nodeSize;
-    if (next.find(from, to).length > 0) continue;
-    const cls =
-      i === activeIndex
-        ? "blogide-find-match is-current is-footnote"
-        : "blogide-find-match is-footnote";
-    next = next.add(doc, [Decoration.node(from, to, { class: cls })]);
-  }
+  matches.forEach((match, i) => {
+    const holder = matchHolderPos(match);
+    if (holder == null) return;
+    const drawn = next
+      .find(holder, holder + 1, (spec: FindDecorationSpec) => spec.findIndex != null)
+      .some((deco) => deco.from === holder && deco.to === holder + 1);
+    if (drawn) return;
+    const deco = matchDecoration(doc, match, i, i === activeIndex);
+    if (deco) next = next.add(doc, [deco]);
+  });
   return next;
 }
 
+/**
+ * Keep highlights through edits (browser-style). FindReplacePanel re-scans
+ * after updates and replaces mapped ranges when the query no longer matches.
+ */
 export function mapFindHighlightState(
   value: FindHighlightState,
   tr: Transaction
@@ -179,17 +214,20 @@ export function mapFindHighlightState(
   let decorations = value.decorations.map(tr.mapping, tr.doc);
   let changed = decorations !== value.decorations;
   const matches: FindMatch[] = [];
-  for (const match of value.matches) {
+  /** Where the current match ends up once vanished ones are gone. */
+  let active = value.activeIndex;
+  value.matches.forEach((match, i) => {
     const mapped = mapFindMatch(match, tr);
     if (!mapped) {
       changed = true;
-      continue;
+      if (i < value.activeIndex) active -= 1;
+      return;
     }
     if (mapped !== match) {
       changed = true;
     }
     matches.push(mapped);
-  }
+  });
 
   let scopeRange = value.scopeRange;
   if (scopeRange) {
@@ -205,13 +243,11 @@ export function mapFindHighlightState(
   }
 
   const activeIndex =
-    matches.length === 0
-      ? 0
-      : Math.min(value.activeIndex, matches.length - 1);
+    matches.length === 0 ? 0 : Math.min(active, matches.length - 1);
 
-  // setNodeMarkup (footnote attr sync) drops node decorations on that atom.
+  // setNodeMarkup (note attr sync) drops node decorations on that atom.
   // Re-add only those so mapped inline hits are not torn down.
-  const restored = restoreFootnoteDecorations(
+  const restored = restoreHolderDecorations(
     tr.doc,
     decorations,
     matches,
@@ -293,14 +329,20 @@ export function setFindHighlights(
   if (current && findHighlightStatesEqual(current, fields)) {
     return false;
   }
+  const { doc } = editor.state;
   const next: FindHighlightState = {
     ...fields,
-    decorations: createFindDecorations(
-      editor.state.doc,
-      fields.matches,
-      fields.activeIndex,
-      fields.scopeRange
-    ),
+    decorations:
+      current &&
+      current.matches === matches &&
+      rangesEqual(current.scopeRange, scopeRange)
+        ? moveActiveDecoration(doc, current, fields.activeIndex)
+        : createFindDecorations(
+            doc,
+            fields.matches,
+            fields.activeIndex,
+            fields.scopeRange
+          ),
   };
   const tr = editor.state.tr.setMeta(findHighlightKey, next);
   tr.setMeta("addToHistory", false);
@@ -330,11 +372,9 @@ function matchBox(
 ): { top: number; height: number } | null {
   const painted = paintedMatchBox(editor);
   if (painted) return painted;
-  if (match.footnotePos != null) {
-    return (
-      boxAtEditorPos(editor, match.footnotePos) ??
-      coordsBox(editor, match.footnotePos)
-    );
+  const holder = matchHolderPos(match);
+  if (holder != null) {
+    return boxAtEditorPos(editor, holder) ?? coordsBox(editor, holder);
   }
   return coordsBox(editor, match.from, match.to);
 }

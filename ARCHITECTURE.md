@@ -314,10 +314,10 @@ or a regex over the essay or the whole paragraph (`detect_references` on
 
 | Delay | Owner | Work |
 | --- | --- | --- |
-| 150ms | Find bar input | 1–2 char queries only (longer queries scan instantly) |
+| 150ms | Find bar input | Queries of 1–2 characters, or whose last scan had hundreds of matches (others scan instantly) |
 | 160ms | `DocumentEditor.onUpdate` | `serializeBody` → parent `persistMarkdown` |
 | 180ms | Outline | Headings + word counts (`takeOutlineSnapshot`) |
-| 250ms | Find (if open) | Full `findInEditor` + replace mapped highlights |
+| 250ms | Find (if open) | Full `findInEditor` (unchanged paragraphs and notes come from a cache) + replace mapped highlights |
 | 300ms | Comments (only with threads) | Re-resolve anchors (body + footnote text), repaint highlights, update rail order |
 | 320ms | Cite rail (if mounted) | Used sources. Link inventory **only while "Links in this essay" is expanded** |
 | 320ms | Deletion tracker | `pruneEssayCitations` if the trailer might be stale |
@@ -331,6 +331,23 @@ renders only its header.
 
 Closing Find, collapsing Cite sections, or turning Harper / bible / sidenotes
 off removes that lane's work.
+
+### Find and footnotes
+
+A note is one atom in the essay, so `findInEditor` searches its parsed text
+(`lib/editor/findNotes.ts`) and the match points at the atom. The text itself
+is on screen in up to three places, and each paints its own copy:
+
+- the popup card is an editor; it reruns the search on its own document from
+  the session in `lib/editor/footnoteFindBridge.ts`;
+- the sidebar and the Notes section are HTML; they wrap the ranges published
+  to the hits store (same file) with `markNoteHtml`.
+
+A new place that shows note text should call `useNoteFindHtml`.
+
+Matching runs per line of text, across bold, italic and links. Replacing edits
+the text and keeps those marks. A note the parser can't round-trip is edited
+as Markdown source instead, so a replace never rewrites the rest of it.
 
 ### Worst-case traps (fixed here, do not reintroduce)
 
@@ -352,6 +369,11 @@ off removes that lane's work.
   `detect_references` on `node.text`. In a long paragraph full of
   word-plus-number phrases that calls `_detect_book` for every phrase, on
   the keystroke. The rescan is now the 160-character window above.
+- **Replace All as one step per match.** Every plugin maps its state through
+  every step, so thousands of matches froze the page for seconds.
+  `editMatches` writes one step per changed paragraph.
+- **Rebuilding every highlight to move to the next match.** Stepping only
+  swaps the old and new current match (`moveActiveDecoration`).
 - **Nested footnote editors** used to mount for every mark. They mount when
   the card opens.
 
