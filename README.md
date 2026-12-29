@@ -134,9 +134,15 @@ into the browser bundle, so rebuild (`docker compose up -d --build`) after
 changing any of those.
 
 Because the image carries no Supabase project, one build can serve any
-instance: to run a published image instead of building, set
-`BLOGIDE_IMAGE` (for example `ghcr.io/<owner>/blog-ide:latest`) in `.env`,
-then `docker compose pull && docker compose up -d`.
+instance. To run the published image instead of building, set
+`BLOGIDE_IMAGE=ghcr.io/andresjmorales/blog-ide:latest` in `.env`, then
+`docker compose pull && docker compose up -d`. Tags:
+
+- `latest` and a version such as `1.2.3` or `1.2`: releases, for amd64 and arm64
+- `edge`: the newest commit on `main` (amd64 only)
+
+The published image is a self-host build: the hosted-only `NEXT_PUBLIC_*`
+flags are left empty. To set any of them, build your own image as above.
 
 ### 3b. Run with Node
 
