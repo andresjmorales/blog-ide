@@ -9,9 +9,9 @@
 # them only needs `docker compose up -d`. The other NEXT_PUBLIC_* values are
 # baked in at build time: rebuild after changing them (`up -d --build`).
 #
-# To run a published image instead of building, set BLOGIDE_IMAGE (for
-# example ghcr.io/<owner>/blog-ide:latest) and run `docker compose pull`
-# before `docker compose up -d`.
+# To run the published image instead of building, set
+# BLOGIDE_IMAGE=ghcr.io/andresjmorales/blog-ide:latest (or :edge for the
+# newest main) and run `docker compose pull` before `docker compose up -d`.
 services:
   blogide:
     build:
